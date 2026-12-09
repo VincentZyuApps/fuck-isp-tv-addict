@@ -1,0 +1,63 @@
+# fuck-isp-tv-addict 配置文件示例
+# 请复制为 config.yaml 后再运行：cp config.example.yaml config.yaml
+
+browser:
+  # 是否启用无头模式：
+  # - false: 有头模式（开发/调试时使用，会在单个浏览器窗口中打开多个 Tab）
+  # - true:  无头模式（Linux 生产环境后台挂机使用）
+  headless: false
+
+  # 建议开启静音，防止多个直播 Tab 同时外放声音
+  mute_audio: true
+
+  # 浏览器可执行文件路径（留空则使用 Playwright 自带 Chromium）
+  # 常见 Windows / Linux 默认路径参考：
+  # [Windows]
+  # 1. Chrome (64位系统默认):   C:\Program Files\Google\Chrome\Application\chrome.exe
+  # 2. Chrome (32位/旧版):     C:\Program Files (x86)\Google\Chrome\Application\chrome.exe
+  # 3. Chrome (当前用户安装):  C:\Users\<用户名>\AppData\Local\Google\Chrome\Application\chrome.exe
+  # 4. Edge (Win11 自带):      C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe
+  # [Linux (Debian / Ubuntu / CentOS)]
+  # 5. Google Chrome 稳定版:   /usr/bin/google-chrome
+  # 6. Google Chrome (opt):    /opt/google/chrome/chrome
+  # 7. Chromium (Debian/Ubuntu): /usr/bin/chromium
+  # 8. Chromium-Browser:       /usr/bin/chromium-browser
+  executable_path: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+
+# 同时挂机播放的直播频道列表（会在同一个窗口内分别打开为独立 Tab）
+channels:
+  - name: "CCTV-1 综合"
+    url: "https://tv.cctv.com/live/cctv1/"
+  - name: "CCTV-2 财经"
+    url: "https://tv.cctv.com/live/cctv2/"
+  - name: "CCTV-3 综艺"
+    url: "https://tv.cctv.com/live/cctv3/"
+  - name: "CCTV-4 中文国际"
+    url: "https://tv.cctv.com/live/cctv4/"
+  - name: "CCTV-5 体育"
+    url: "https://tv.cctv.com/live/cctv5/"
+  - name: "CCTV-6 电影"
+    url: "https://tv.cctv.com/live/cctv6/"
+  - name: "CCTV-7 国防军事"
+    url: "https://tv.cctv.com/live/cctv7/"
+  - name: "CCTV-8 电视剧"
+    url: "https://tv.cctv.com/live/cctv8/"
+  - name: "CCTV-9 纪录"
+    url: "https://tv.cctv.com/live/cctv9/"
+  - name: "CCTV-10 科教"
+    url: "https://tv.cctv.com/live/cctv10/"
+  - name: "CCTV-11 戏曲"
+    url: "https://tv.cctv.com/live/cctv11/"
+  - name: "CCTV-12 社会与法"
+    url: "https://tv.cctv.com/live/cctv12/"
+  - name: "CCTV-13 新闻"
+    url: "https://tv.cctv.com/live/cctv13/"
+
+# 巡检间隔（秒）：定期检查各 Tab 是否存活、统计总下行流量与速率
+check_interval_seconds: 15
+
+# Web UI 面板（FastAPI + Jinja2）
+web:
+  # 本机访问用 127.0.0.1；局域网/服务器访问改成 0.0.0.0
+  host: "127.0.0.1"
+  port: 61209

@@ -1,0 +1,68 @@
+import asyncio
+import contextlib
+import os
+import signal
+
+import uvicorn
+
+from . import console
+from .config import load_config
+from .stats import StatsStore
+from .watcher import BrowserWatcher
+from .web.server import create_app
+
+
+async def run() -> None:
+    cfg = load_config()
+    if not cfg.get("channels"):
+        console.error("配置", "config.yaml 中未配置任何 channels")
+        raise SystemExit(1)
+
+    check_interval = int(cfg.get("check_interval_seconds", 15))
+    stats = StatsStore(check_interval=check_interval)
+    watcher = BrowserWatcher(cfg, stats)
+    app = create_app(cfg, stats)
+
+    web_cfg = cfg.get("web") or {}
+    host = str(web_cfg.get("host", "127.0.0.1"))
+    port = int(web_cfg.get("port", 61209))
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=host, port=port, log_level="warning", access_log=False)
+    )
+    server.capture_signals = contextlib.nullcontext
+
+    pressed = {"count": 0}
+
+    def handle_signal(_sig: int, _frame: object) -> None:
+        pressed["count"] += 1
+        if pressed["count"] >= 2:
+            console.warn("退出", "再次收到停止信号，强制退出")
+            os._exit(130)
+        console.warn("退出", "收到停止信号，正在优雅退出…（再按一次强制退出）")
+        server.should_exit = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, handle_signal)
+        except (ValueError, OSError):
+            pass
+    if hasattr(signal, "SIGBREAK"):
+        try:
+            signal.signal(signal.SIGBREAK, handle_signal)
+        except (ValueError, OSError):
+            pass
+
+    console.info("面板", f"Web UI 已启动: http://{host}:{port}/")
+    await watcher.start()
+    try:
+        await server.serve()
+    finally:
+        await watcher.shutdown()
+        console.bye("退出", "所有 Tab 已关闭，拜拜~")
+
+
+def main() -> None:
+    try:
+        asyncio.run(run())
+    except KeyboardInterrupt:
+        console.bye("退出", "已强制退出，拜拜~")

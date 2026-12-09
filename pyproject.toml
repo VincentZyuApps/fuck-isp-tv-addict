@@ -1,0 +1,23 @@
+[project]
+name = "fuck-isp-tv-addict"
+version = "0.2.0"
+description = "多 Tab 直播挂机刷下行流量，对抗运营商 PCDN 上/下行比例判定"
+requires-python = ">=3.13"
+dependencies = [
+    "playwright>=1.65.3",
+    "pyyaml>=6.0.4",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "jinja2>=3.1.4",
+    "psutil>=6.0.0",
+]
+
+[project.scripts]
+fuck-isp-tv-addict = "fuck_isp_tv_addict.runner:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fuck_isp_tv_addict"]
