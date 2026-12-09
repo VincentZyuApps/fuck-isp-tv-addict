@@ -6,4 +6,4 @@ __pycache__/
 config.yaml
 
 # 本地私密 agent 笔记，不入库
-AGENTLOCAL.md
+AGENT.LOCAL.md
