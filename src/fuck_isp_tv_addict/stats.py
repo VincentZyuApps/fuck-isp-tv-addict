@@ -16,17 +16,18 @@ def format_bytes(num_bytes: float) -> str:
 
 
 RANGE_CONFIG: dict[str, dict[str, Any]] = {
-    # every_s: 展示粒度（内存环形缓冲）；persist_s: 落库粒度
-    "1m": {"label": "1 分钟", "every_s": 1, "persist_s": 60, "points": 60, "retention_h": 1, "fmt": "%H:%M:%S"},
-    "30s": {"label": "30 秒", "every_s": 1, "persist_s": 60, "points": 30, "retention_h": 1, "fmt": "%H:%M:%S"},
-    "1h": {"label": "1 小时", "every_s": 5, "persist_s": 60, "points": 720, "retention_h": 2, "fmt": "%H:%M:%S"},
-    "12h": {"label": "12 小时", "every_s": 60, "persist_s": 60, "points": 720, "retention_h": 13, "fmt": "%H:%M"},
-    "24h": {"label": "24 小时", "every_s": 120, "persist_s": 120, "points": 720, "retention_h": 25, "fmt": "%H:%M"},
-    "1w": {"label": "1 周", "every_s": 900, "persist_s": 900, "points": 672, "retention_h": 24 * 8, "fmt": "%d日%H:%M"},
-    "30d": {"label": "30 天", "every_s": 3600, "persist_s": 3600, "points": 720, "retention_h": 24 * 31, "fmt": "%m-%d %H:%M"},
+    # every_s: 展示粒度；入库统一按 PERSIST_SECONDS，长档位查询时再聚合
+    "1m": {"label": "1 分钟", "every_s": 1, "points": 60, "retention_h": 1, "fmt": "%H:%M:%S"},
+    "30s": {"label": "30 秒", "every_s": 1, "points": 30, "retention_h": 1, "fmt": "%H:%M:%S"},
+    "1h": {"label": "1 小时", "every_s": 5, "points": 720, "retention_h": 2, "fmt": "%H:%M:%S"},
+    "12h": {"label": "12 小时", "every_s": 60, "points": 720, "retention_h": 13, "fmt": "%H:%M"},
+    "24h": {"label": "24 小时", "every_s": 120, "points": 720, "retention_h": 25, "fmt": "%H:%M"},
+    "1w": {"label": "1 周", "every_s": 900, "points": 672, "retention_h": 24 * 8, "fmt": "%d日%H:%M"},
+    "30d": {"label": "30 天", "every_s": 3600, "points": 720, "retention_h": 24 * 31, "fmt": "%m-%d %H:%M"},
 }
 
-MAX_DISK_BYTES = 20 * 1024 * 1024
+PERSIST_SECONDS = 60
+MAX_DISK_BYTES = 64 * 1024 * 1024
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -94,7 +95,7 @@ class StatsStore:
 
         for key, cfg in RANGE_CONFIG.items():
             display_step = max(1, int(cfg["every_s"] / self.base_interval))
-            persist_step = max(1, int(cfg["persist_s"] / self.base_interval))
+            persist_step = max(1, int(PERSIST_SECONDS / self.base_interval))
             ring = self._ring.setdefault(key, {})
             for name, value in series_values.items():
                 acc = self._accums.setdefault((name, key), [0.0, 0])
@@ -186,19 +187,24 @@ class StatsStore:
     def query_series(self, name: str, range_key: str | None = None) -> dict[str, Any]:
         key = range_key or self.range_key
         cfg = RANGE_CONFIG[key]
-        cutoff = int(time.time()) - int(cfg["points"] * cfg["every_s"])
+        every = int(cfg["every_s"])
+        points = int(cfg["points"])
+        cutoff = int(time.time()) - points * every
+        # 入库颗粒度为 60s，长档位查询时按展示粒度分桶求均值
         with self._lock:
             rows = list(
                 self._conn.execute(
-                    "SELECT ts, value FROM samples WHERE series=? AND range_key=? AND ts>=? ORDER BY ts",
-                    (name, key, cutoff),
+                    "SELECT (ts / ?) * ? AS bucket, AVG(value) FROM samples "
+                    "WHERE series=? AND range_key=? AND ts>=? "
+                    "GROUP BY bucket ORDER BY bucket DESC LIMIT ?",
+                    (every, every, name, key, cutoff, points),
                 ).fetchall()
             )
-        merged = {ts: value for ts, value in rows}
+        merged = {int(bucket): value for bucket, value in reversed(rows)}
         for ts, value in self._ring.get(key, {}).get(name, ()):
             if ts >= cutoff:
-                merged[ts] = value
-        items = sorted(merged.items())[-cfg["points"]:]
+                merged[(int(ts) // every) * every] = value
+        items = sorted(merged.items())[-points:]
         fmt = cfg["fmt"]
         return {
             "labels": [time.strftime(fmt, time.localtime(ts)) for ts, _ in items],
