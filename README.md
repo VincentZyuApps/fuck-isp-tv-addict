@@ -21,6 +21,16 @@
 - 历史数据 SQLite 持久化（`data/stats.db`），自动清理过期数据
 - 深色 Web 面板，LXGW 文楷字体（jsDelivr CDN）
 
+## 📸 预览
+
+单个 Chrome 窗口内多 Tab 同时挂播（自动静音）：
+
+![Chrome 多 Tab 挂播](preview/preview.chrome.png)
+
+Web 面板实时展示累计下行、实时速率、进程内存与各频道流量：
+
+![Web 面板预览](preview/preview.webui.png)
+
 ## 📊 数据采样与存储
 
 展示与入库解耦（思路同 Beszel）：基础采样率 1 秒，数据先进入**内存环形缓冲**按档位粒度聚合、通过 SSE 推给前端（1 秒刷新，仅展示）；SQLite（`data/stats.db`，已被 git 忽略）按更低的「入库粒度」聚合落库，短档位统一 **60 秒**一次，避免高频写盘。
@@ -51,6 +61,7 @@ fuck-isp-tv-addict/
 ├── config.example.yaml
 ├── config.yaml                  # 本地配置（git 忽略）
 ├── pyproject.toml
+├── preview/                     # README 预览截图
 ├── data/                        # SQLite 采样数据库（运行时生成，git 忽略）
 └── src/
     └── fuck_isp_tv_addict/
@@ -116,6 +127,17 @@ uv run main.py
 
 > [!TIP]
 > 也可以把它挂到 [MCSM](https://github.com/MCSManager/MCSManager)（MCSManager 面板）里当一个实例常驻：新建一个通用/命令行实例，启动命令填 `uv run main.py`（或 `python -m fuck_isp_tv_addict`），工作目录指向项目根目录即可，配合面板的自动重启、日志和开机自启更省心。
+>
+> MCSM 实例配置示例（**以下仅为示范，请务必替换成你自己环境的实际路径、`uv` 安装位置和端口**；MCSM 环境的 PATH 可能不含 `~/.local/bin`，建议 `uv` 写绝对路径）：
+>
+> | 项 | 值（示例，按实际环境替换） |
+> |----|----|
+> | 项目绝对路径 | `/data/fastapi/fuck-isp-tv-addict` |
+> | 启动指令 | `/root/.local/bin/uv run main.py` |
+> | 工作目录 | `/data/fastapi/fuck-isp-tv-addict`（必须，否则找不到 `config.yaml`） |
+> | 面板地址 | `http://192.168.31.233:61209/` |
+>
+> 服务器常驻时记得：`browser.headless: true`、`browser.executable_path` 指向系统 Chrome（如 `/usr/bin/google-chrome`）、`web.host: "0.0.0.0"`（否则只能本机访问）。
 
 ## ⚠️ 声明
 
