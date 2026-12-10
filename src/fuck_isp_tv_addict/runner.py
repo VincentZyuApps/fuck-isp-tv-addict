@@ -15,7 +15,7 @@ from .web.server import create_app
 async def run() -> None:
     cfg = load_config()
     if not cfg.get("channels"):
-        console.error("配置", "config.yaml 中未配置任何 channels")
+        console.error("配置", "config/config.yaml 中未配置任何 channels")
         raise SystemExit(1)
 
     check_interval = float(cfg.get("check_interval_seconds", 1))

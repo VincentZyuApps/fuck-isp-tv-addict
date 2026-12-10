@@ -3,7 +3,7 @@ __pycache__/
 *.pyc
 *.pyo
 *.log
-config.yaml
+config/config.yaml
 
 # 本地私密 agent 笔记，不入库
 AGENT.LOCAL.md

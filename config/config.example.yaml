@@ -1,5 +1,5 @@
 # fuck-isp-tv-addict 配置文件示例
-# 请复制为 config.yaml 后再运行：cp config.example.yaml config.yaml
+# 请复制为 config/config.yaml 后再运行：cp config/config.example.yaml config/config.yaml
 
 browser:
   # 是否启用无头模式：

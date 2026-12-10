@@ -84,7 +84,7 @@ class BrowserWatcher:
                 "配置",
                 "未配置 browser.executable_path！本项目强制使用系统自带浏览器，"
                 "不会下载 Playwright 自带 Chromium（避免偷偷占用磁盘）。"
-                "请在 config.yaml 中填写 Chrome / Chromium 路径。",
+                "请在 config/config.yaml 中填写 Chrome / Chromium 路径。",
             )
             return
 

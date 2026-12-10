@@ -77,8 +77,9 @@ Web 面板实时展示累计下行、实时速率、进程内存与各频道流�
 ```
 fuck-isp-tv-addict/
 ├── main.py                      # 入口（薄封装，调用包内 runner）
-├── config.example.yaml
-├── config.yaml                  # 本地配置（git 忽略）
+├── config/
+│   ├── config.example.yaml
+│   └── config.yaml              # 本地配置（git 忽略）
 ├── pyproject.toml
 ├── preview/                     # README 预览截图
 ├── data/                        # SQLite 采样数据库（运行时生成，git 忽略）
@@ -109,20 +110,20 @@ fuck-isp-tv-addict/
 uv sync
 
 # 复制配置并按需修改（频道、面板端口等）
-cp config.example.yaml config.yaml
+cp config/config.example.yaml config/config.yaml
 
 # 运行（Ctrl+C 停止）
 uv run main.py
 ```
 
 > [!IMPORTANT]
-> 运行前记得在 `config.yaml` 里配置好你系统中的 Chrome 路径（`browser.executable_path`），例如 Windows 的 `C:\Program Files\Google\Chrome\Application\chrome.exe` 或 Linux 的 `/usr/bin/google-chrome`。本项目强制使用系统浏览器，**不会**通过 Playwright 下载 Chromium（避免偷偷占用磁盘）；路径留空会直接启动失败。
+> 运行前记得在 `config/config.yaml` 里配置好你系统中的 Chrome 路径（`browser.executable_path`），例如 Windows 的 `C:\Program Files\Google\Chrome\Application\chrome.exe` 或 Linux 的 `/usr/bin/google-chrome`。本项目强制使用系统浏览器，**不会**通过 Playwright 下载 Chromium（避免偷偷占用磁盘）；路径留空会直接启动失败。
 
 启动后打开 <http://127.0.0.1:61209/> 查看面板。
 
 ## 🔧 配置说明
 
-见 `config.example.yaml`，主要项：
+见 `config/config.example.yaml`，主要项：
 
 - `browser.headless`：无头模式。`false` 有头（本地调试能看到窗口在播）；`true` 无头（服务器常驻）
 - `browser.mute_audio`：静音，防止多个 Tab 同时外放
@@ -153,7 +154,7 @@ uv run main.py
 > |----|----|
 > | 项目绝对路径 | `/data/fastapi/fuck-isp-tv-addict` |
 > | 启动指令 | `/root/.local/bin/uv run main.py` |
-> | 工作目录 | `/data/fastapi/fuck-isp-tv-addict`（必须，否则找不到 `config.yaml`） |
+> | 工作目录 | `/data/fastapi/fuck-isp-tv-addict`（必须，否则找不到 `config/config.yaml`） |
 > | 面板地址 | `http://192.168.31.233:61209/` |
 >
 > 服务器常驻时记得：`browser.headless: true`、`browser.executable_path` 指向系统 Chrome（如 `/usr/bin/google-chrome`）、`web.host: "0.0.0.0"`（否则只能本机访问）。
