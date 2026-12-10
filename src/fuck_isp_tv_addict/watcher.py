@@ -235,10 +235,14 @@ class BrowserWatcher:
         if not exe:
             return
         name = Path(exe).name.lower()
+        names = {name}
+        # /usr/bin/google-chrome 等包装脚本实际 exec 的进程名是 chrome / chromium
+        if "chrom" in name:
+            names.update({"chrome", "chromium"})
         for proc in psutil.process_iter(["pid", "exe"]):
             info = proc.info
             path = info.get("exe") or ""
-            if path and Path(path).name.lower() == name and info["pid"] not in before:
+            if path and Path(path).name.lower() in names and info["pid"] not in before:
                 self._roots.append(psutil.Process(info["pid"]))
 
     def _tree_rss_mb(self) -> float:
