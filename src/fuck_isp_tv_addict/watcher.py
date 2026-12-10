@@ -393,7 +393,7 @@ class BrowserWatcher:
             ):
                 self._roots = []
                 self._locate_browser_processes(self.executable_path, self._before_pids)
-            self.stats.memory_mb = self._tree_rss_mb()
+            self.stats.memory_mb = self._tree_memory_mb()
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=5)
             except asyncio.TimeoutError:
@@ -413,22 +413,36 @@ class BrowserWatcher:
             if path and Path(path).name.lower() in names and info["pid"] not in before:
                 self._roots.append(psutil.Process(info["pid"]))
 
-    def _tree_rss_mb(self) -> float:
-        total = 0
+    def _tree_memory_mb(self) -> float:
+        # 多个匹配到的 Chrome 进程互为祖先/后代，先按 PID 去重再累加
+        pids: set[int] = set()
         for root in self._roots:
             try:
                 if not root.is_running():
                     continue
-                pids = [root.pid]
+                pids.add(root.pid)
                 try:
-                    pids += [child.pid for child in root.children(recursive=True)]
+                    pids.update(child.pid for child in root.children(recursive=True))
                 except psutil.Error:
                     pass
-                for pid in pids:
-                    try:
-                        total += psutil.Process(pid).memory_info().rss
-                    except psutil.Error:
-                        pass
             except psutil.Error:
                 continue
+        total = 0
+        for pid in pids:
+            total += self._process_memory_bytes(pid)
         return total / (1024 * 1024)
+
+    @staticmethod
+    def _process_memory_bytes(pid: int) -> int:
+        # Linux 用 PSS（共享库/内存按比例只算一次），其他平台回退 RSS
+        try:
+            with open(f"/proc/{pid}/smaps_rollup", "r", encoding="ascii") as f:
+                for line in f:
+                    if line.startswith("Pss:"):
+                        return int(line.split()[1]) * 1024
+        except (OSError, ValueError):
+            pass
+        try:
+            return psutil.Process(pid).memory_info().rss
+        except psutil.Error:
+            return 0
