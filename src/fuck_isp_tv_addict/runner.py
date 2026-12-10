@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import os
 import signal
+import threading
 
 import uvicorn
 
@@ -10,6 +11,10 @@ from .config import load_config
 from .stats import StatsStore
 from .watcher import BrowserWatcher
 from .web.server import create_app
+
+# SSE 长连接会拖住 uvicorn 的优雅关闭，超过时限直接硬退出，避免 MCSM 停止超时
+GRACEFUL_SHUTDOWN_SECONDS = 5
+HARD_EXIT_SECONDS = 12
 
 
 async def run() -> None:
@@ -27,7 +32,14 @@ async def run() -> None:
     host = str(web_cfg.get("host", "127.0.0.1"))
     port = int(web_cfg.get("port", 61209))
     server = uvicorn.Server(
-        uvicorn.Config(app, host=host, port=port, log_level="warning", access_log=False)
+        uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level="warning",
+            access_log=False,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        )
     )
     server.capture_signals = contextlib.nullcontext
 
@@ -39,7 +51,11 @@ async def run() -> None:
             console.warn("退出", "再次收到停止信号，强制退出")
             os._exit(130)
         console.warn("退出", "收到停止信号，正在优雅退出…（再按一次强制退出）")
+        watcher.request_stop()
         server.should_exit = True
+        watchdog = threading.Timer(HARD_EXIT_SECONDS, os._exit, args=(0,))
+        watchdog.daemon = True
+        watchdog.start()
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:

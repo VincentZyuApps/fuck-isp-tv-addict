@@ -65,8 +65,11 @@ class BrowserWatcher:
     async def start(self) -> None:
         self._task = asyncio.create_task(self.run())
 
-    async def shutdown(self, timeout: float = 15.0) -> None:
+    def request_stop(self) -> None:
         self._stop.set()
+
+    async def shutdown(self, timeout: float = 15.0) -> None:
+        self.request_stop()
         task = self._task
         if task is None or task.done():
             return
