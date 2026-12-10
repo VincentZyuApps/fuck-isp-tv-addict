@@ -51,6 +51,7 @@ async def run() -> None:
             console.warn("退出", "再次收到停止信号，强制退出")
             os._exit(130)
         console.warn("退出", "收到停止信号，正在优雅退出…（再按一次强制退出）")
+        app.state.shutting_down = True
         watcher.request_stop()
         server.should_exit = True
         watchdog = threading.Timer(HARD_EXIT_SECONDS, os._exit, args=(0,))

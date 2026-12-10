@@ -25,6 +25,7 @@ def create_app(cfg: dict[str, Any], stats: StatsStore) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    app.state.shutting_down = False
     app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=WEB_DIR / "templates")
 
@@ -57,7 +58,7 @@ def create_app(cfg: dict[str, Any], stats: StatsStore) -> FastAPI:
             payload = stats.snapshot()
             since = stats.latest_ts(last_range)
             yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
-            while True:
+            while not request.app.state.shutting_down:
                 if await request.is_disconnected():
                     break
                 try:
