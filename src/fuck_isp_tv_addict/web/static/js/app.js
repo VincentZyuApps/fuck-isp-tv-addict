@@ -1,5 +1,17 @@
 const $id = (id) => document.getElementById(id);
-let rateChart = null;
+let mainChart = null;
+const miniCharts = {};
+let currentRange = document.body.dataset.range || "1h";
+
+const RANGE_META = {
+  "30s": { label: "30 秒", every: 1, unit: "s" },
+  "1m": { label: "1 分钟", every: 1, unit: "s" },
+  "1h": { label: "1 小时", every: 5, unit: "s" },
+  "12h": { label: "12 小时", every: 60, unit: "s" },
+  "24h": { label: "24 小时", every: 120, unit: "m", div: 60 },
+  "1w": { label: "1 周", every: 900, unit: "m", div: 60 },
+  "30d": { label: "30 天", every: 3600, unit: "h", div: 3600 },
+};
 
 function fmtBytes(n) {
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
@@ -21,7 +33,7 @@ function setStatus(ok) {
   const dot = $id("status-dot");
   dot.classList.toggle("ok", ok);
   dot.classList.toggle("bad", !ok);
-  $id("status-text").textContent = ok ? "运行中" : "连接断开";
+  $id("status-text").textContent = ok ? "🟢 运行中" : "🔴 连接断开";
 }
 
 function renderChannels(channels) {
@@ -42,45 +54,141 @@ function renderChannels(channels) {
   }
 }
 
-function updateChart(history) {
-  rateChart.data.labels = history.map((p) => p.t);
-  rateChart.data.datasets[0].data = history.map((p) => p.mbps);
-  rateChart.update("none");
+function applyCards(d) {
+  $id("stat-total").textContent = d.total_bytes_h;
+  $id("stat-rate").textContent = d.rate_mbps.toFixed(2) + " Mbps";
+  $id("stat-memory").textContent = d.memory_mb.toFixed(1) + " MB";
+  $id("stat-uptime").textContent = fmtUptime(d.uptime_seconds);
+  $id("stat-tabs").textContent = d.active_tabs;
+  renderChannels(d.channels);
+  setStatus(true);
 }
 
-async function refresh() {
+function renderSeries(chart, series) {
+  if (!chart) return;
+  chart.data.labels = series.labels;
+  chart.data.datasets[0].data = series.data;
+  chart.update();
+}
+
+function renderRangeLabel() {
+  const meta = RANGE_META[currentRange];
+  if (!meta) return;
+  const everyText = meta.unit === "s" ? meta.every + "s" : (meta.every / meta.div) + meta.unit;
+  $id("range-label").textContent = meta.label;
+  $id("range-interval").textContent = "采样 " + everyText;
+  document.querySelectorAll(".range-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.value === currentRange);
+  });
+}
+
+async function changeRange(key) {
   try {
-    const resp = await fetch("/api/stats", { cache: "no-store" });
+    const resp = await fetch("/api/range", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ range: key }),
+    });
     if (!resp.ok) throw new Error(resp.status);
     const d = await resp.json();
-    $id("stat-total").textContent = d.total_bytes_h;
-    $id("stat-rate").textContent = d.rate_mbps.toFixed(2) + " Mbps";
-    $id("stat-memory").textContent = d.memory_mb.toFixed(1) + " MB";
-    $id("stat-uptime").textContent = fmtUptime(d.uptime_seconds);
-    $id("stat-tabs").textContent = d.active_tabs;
-    renderChannels(d.channels);
-    updateChart(d.rate_history);
-    setStatus(true);
+    currentRange = d.range;
+    renderRangeLabel();
+    const snap = await fetch("/api/stats", { cache: "no-store" });
+    const data = await snap.json();
+    renderAllCharts(data.series);
   } catch (err) {
     setStatus(false);
   }
 }
 
-function initChart() {
-  const ctx = $id("rate-chart");
-  rateChart = new Chart(ctx, {
+function renderAllCharts(seriesByRange) {
+  const series = seriesByRange[currentRange] || {};
+  renderSeries(mainChart, series.total || { labels: [], data: [] });
+  for (const key of Object.keys(miniCharts)) {
+    renderSeries(miniCharts[key], series[key] || { labels: [], data: [] });
+  }
+}
+
+function windowMax() {
+  return 720;
+}
+
+function appendPoints(chart, pts) {
+  if (!chart || !pts) return;
+  for (const [label, value] of pts) {
+    chart.data.labels.push(label);
+    chart.data.datasets[0].data.push(value);
+  }
+  const max = windowMax();
+  if (chart.data.labels.length > max) {
+    const drop = chart.data.labels.length - max;
+    chart.data.labels.splice(0, drop);
+    chart.data.datasets[0].data.splice(0, drop);
+  }
+  chart.update();
+}
+
+function applyStreamData(d) {
+  try {
+    applyCards(d);
+  } catch (err) {
+    console.warn("cards render error", err, d);
+  }
+  try {
+    if (d.series) {
+      renderAllCharts(d.series);
+    } else if (d.points) {
+      appendPoints(mainChart, d.points.total);
+      for (const key of Object.keys(miniCharts)) {
+        appendPoints(miniCharts[key], d.points[key]);
+      }
+    }
+  } catch (err) {
+    console.warn("chart render error", err, d);
+  }
+}
+
+function initRangePicker() {
+  const menu = $id("range-menu");
+  const btn = $id("range-btn");
+  menu.innerHTML = "";
+  for (const [key, meta] of Object.entries(RANGE_META)) {
+    const item = document.createElement("div");
+    item.className = "range-item";
+    item.dataset.value = key;
+    item.textContent = meta.label;
+    item.addEventListener("click", () => {
+      menu.hidden = true;
+      if (key !== currentRange) changeRange(key);
+    });
+    menu.appendChild(item);
+  }
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    menu.hidden = !menu.hidden;
+  });
+  document.addEventListener("click", () => {
+    menu.hidden = true;
+  });
+  menu.addEventListener("click", (e) => e.stopPropagation());
+  renderRangeLabel();
+}
+
+function makeChart(ctx, label, maxTicks = 8) {
+  return new Chart(ctx, {
     type: "line",
     data: {
       labels: [],
       datasets: [
         {
-          label: "下行速率 (Mbps)",
+          label,
           data: [],
-          borderColor: "#4ade80",
-          backgroundColor: "rgba(74, 222, 128, 0.12)",
+          borderColor: "#e4393c",
+          backgroundColor: "rgba(228, 57, 60, 0.15)",
           fill: true,
           tension: 0.3,
           pointRadius: 0,
+          pointHoverRadius: 4,
           borderWidth: 2,
         },
       ],
@@ -88,11 +196,14 @@ function initChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      animation: false,
-      plugins: { legend: { labels: { color: "#9ca3af" } } },
+      animation: { duration: 400, easing: "easeOutQuart" },
+      plugins: {
+        legend: { labels: { color: "#9ca3af" } },
+        tooltip: { intersect: false, mode: "index" },
+      },
       scales: {
         x: {
-          ticks: { color: "#6b7280", maxTicksLimit: 10 },
+          ticks: { color: "#6b7280", maxTicksLimit: maxTicks, maxRotation: 0 },
           grid: { color: "rgba(255, 255, 255, 0.05)" },
         },
         y: {
@@ -105,9 +216,61 @@ function initChart() {
   });
 }
 
+function initCharts() {
+  mainChart = makeChart($id("rate-chart"), "下行速率 (Mbps)");
+  const minis = [
+    ["memory", "浏览器内存 (MB)"],
+    ["ch0", "CCTV-1 速率 (Mbps)"],
+    ["ch1", "CCTV-2 速率 (Mbps)"],
+    ["ch2", "CCTV-3 速率 (Mbps)"],
+    ["ch3", "CCTV-4 速率 (Mbps)"],
+    ["ch4", "CCTV-5 速率 (Mbps)"],
+  ];
+  for (const [key, label] of minis) {
+    miniCharts[key] = makeChart($id(`chart-${key}`), label, 4);
+  }
+}
+
+async function loadInitial() {
+  try {
+    const resp = await fetch("/api/stats", { cache: "no-store" });
+    const d = await resp.json();
+    applyCards(d);
+    renderAllCharts(d.series);
+  } catch (err) {
+    setStatus(false);
+  }
+}
+
+function connectStream() {
+  const es = new EventSource("/api/stream");
+  es.onopen = () => setStatus(true);
+  es.addEventListener("error", () => {
+    setStatus(false);
+  });
+  es.addEventListener("hello", (e) => {
+    const d = JSON.parse(e.data);
+    currentRange = d.range || currentRange;
+    renderRangeLabel();
+  });
+  es.addEventListener("range", (e) => {
+    const d = JSON.parse(e.data);
+    currentRange = d.range;
+    renderRangeLabel();
+  });
+  es.onmessage = (e) => {
+    setStatus(true);
+    try {
+      applyStreamData(JSON.parse(e.data));
+    } catch (err) {
+      console.warn("bad frame", err);
+    }
+  };
+}
+
 document.addEventListener("DOMContentLoaded", () => {
-  const interval = parseInt(document.body.dataset.interval || "3", 10) * 1000;
-  initChart();
-  refresh();
-  setInterval(refresh, interval);
+  initCharts();
+  initRangePicker();
+  loadInitial();
+  connectStream();
 });

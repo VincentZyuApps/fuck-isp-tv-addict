@@ -3,59 +3,100 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>fuck-isp-tv-addict 控制台</title>
+  <title>📺 fuck-isp-tv-addict 控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='25' width='84' height='58' rx='10' fill='%23e4e4e7'/%3E%3Cpath d='M30 8 L50 25 L70 8' stroke='%23e4e4e7' stroke-width='9' fill='none' stroke-linecap='round'/%3E%3Crect x='16' y='33' width='68' height='42' rx='6' fill='%23dd1122'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css" />
   <link rel="stylesheet" href="/static/css/style.css" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
   <script src="/static/js/app.js" defer></script>
 </head>
-<body data-interval="{{ refresh_interval }}">
+<body data-range="{{ range }}">
   <header>
-    <h1>fuck-isp-tv-addict</h1>
+    <h1>📺 fuck-isp-tv-addict</h1>
     <div class="status">
       <span id="status-dot" class="dot"></span>
-      <span id="status-text">连接中…</span>
+      <span id="status-text">⏳ 连接中…</span>
     </div>
   </header>
 
   <section class="cards">
     <div class="card">
-      <div class="label">累计下行</div>
+      <div class="label">📥 累计下行</div>
       <div class="value" id="stat-total">--</div>
     </div>
     <div class="card">
-      <div class="label">实时速率</div>
+      <div class="label">⚡ 实时速率</div>
       <div class="value" id="stat-rate">--</div>
     </div>
     <div class="card">
-      <div class="label">浏览器内存</div>
+      <div class="label">🧠 浏览器内存</div>
       <div class="value" id="stat-memory">--</div>
     </div>
     <div class="card">
-      <div class="label">运行时长</div>
+      <div class="label">⏱️ 运行时长</div>
       <div class="value" id="stat-uptime">--</div>
     </div>
     <div class="card">
-      <div class="label">活跃 Tab</div>
+      <div class="label">📺 活跃 Tab</div>
       <div class="value" id="stat-tabs">--</div>
     </div>
   </section>
 
   <section class="panel">
-    <h2>下行速率</h2>
+    <div class="panel-head">
+      <h2>📈 下行速率</h2>
+      <div class="range-picker" id="range-picker">
+        <button type="button" class="range-btn" id="range-btn">
+          <span class="range-icon">🕐</span>
+          <span class="range-text">
+            <span id="range-label">1 小时</span>
+            <small id="range-interval">采样 5s</small>
+          </span>
+          <span class="caret">▾</span>
+        </button>
+        <div class="range-menu" id="range-menu" hidden></div>
+      </div>
+    </div>
     <div class="chart-wrap"><canvas id="rate-chart"></canvas></div>
   </section>
 
+  <section class="charts-grid" id="charts-grid">
+    <section class="panel mini" data-chart="memory">
+      <h2>🧠 浏览器内存</h2>
+      <div class="chart-wrap small"><canvas id="chart-memory"></canvas></div>
+    </section>
+    <section class="panel mini" data-chart="ch0">
+      <h2>📺 CCTV-1</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch0"></canvas></div>
+    </section>
+    <section class="panel mini" data-chart="ch1">
+      <h2>📺 CCTV-2</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch1"></canvas></div>
+    </section>
+    <section class="panel mini" data-chart="ch2">
+      <h2>📺 CCTV-3</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch2"></canvas></div>
+    </section>
+    <section class="panel mini" data-chart="ch3">
+      <h2>📺 CCTV-4</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch3"></canvas></div>
+    </section>
+    <section class="panel mini" data-chart="ch4">
+      <h2>📺 CCTV-5</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch4"></canvas></div>
+    </section>
+  </section>
+
   <section class="panel">
-    <h2>频道流量</h2>
+    <h2>📊 频道流量</h2>
     <table>
       <thead>
-        <tr><th>频道</th><th>地址</th><th class="num">下行流量</th></tr>
+        <tr><th>📺 频道</th><th>🔗 地址</th><th class="num">📥 下行流量</th></tr>
       </thead>
       <tbody id="channels-body"></tbody>
     </table>
   </section>
 
-  <footer>刷下行，把上/下行比例拉回来 · LXGW WenKai via jsDelivr</footer>
+  <footer>🚀 刷下行，把上/下行比例拉回来 · ✒️ LXGW WenKai via jsDelivr</footer>
 </body>
 </html>

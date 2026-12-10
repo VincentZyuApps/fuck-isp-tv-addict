@@ -25,36 +25,43 @@ browser:
   executable_path: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 
 # 同时挂机播放的直播频道列表（会在同一个窗口内分别打开为独立 Tab）
+# quality 可选：超清(chaoqing) / 高清(gaoqing) / 标清(biaoqing) / 流畅(liuchang) / 自动(auto)，默认超清
 channels:
   - name: "CCTV-1 综合"
     url: "https://tv.cctv.com/live/cctv1/"
+    quality: "超清"
   - name: "CCTV-2 财经"
     url: "https://tv.cctv.com/live/cctv2/"
+    quality: "超清"
   - name: "CCTV-3 综艺"
     url: "https://tv.cctv.com/live/cctv3/"
+    quality: "超清"
   - name: "CCTV-4 中文国际"
     url: "https://tv.cctv.com/live/cctv4/"
+    quality: "超清"
   - name: "CCTV-5 体育"
     url: "https://tv.cctv.com/live/cctv5/"
-  - name: "CCTV-6 电影"
-    url: "https://tv.cctv.com/live/cctv6/"
-  - name: "CCTV-7 国防军事"
-    url: "https://tv.cctv.com/live/cctv7/"
-  - name: "CCTV-8 电视剧"
-    url: "https://tv.cctv.com/live/cctv8/"
-  - name: "CCTV-9 纪录"
-    url: "https://tv.cctv.com/live/cctv9/"
-  - name: "CCTV-10 科教"
-    url: "https://tv.cctv.com/live/cctv10/"
-  - name: "CCTV-11 戏曲"
-    url: "https://tv.cctv.com/live/cctv11/"
-  - name: "CCTV-12 社会与法"
-    url: "https://tv.cctv.com/live/cctv12/"
-  - name: "CCTV-13 新闻"
-    url: "https://tv.cctv.com/live/cctv13/"
+    quality: "超清"
+  # 以下默认注释，按需取消注释即可同时挂更多频道
+  # - name: "CCTV-6 电影"
+  #   url: "https://tv.cctv.com/live/cctv6/"
+  # - name: "CCTV-7 国防军事"
+  #   url: "https://tv.cctv.com/live/cctv7/"
+  # - name: "CCTV-8 电视剧"
+  #   url: "https://tv.cctv.com/live/cctv8/"
+  # - name: "CCTV-9 纪录"
+  #   url: "https://tv.cctv.com/live/cctv9/"
+  # - name: "CCTV-10 科教"
+  #   url: "https://tv.cctv.com/live/cctv10/"
+  # - name: "CCTV-11 戏曲"
+  #   url: "https://tv.cctv.com/live/cctv11/"
+  # - name: "CCTV-12 社会与法"
+  #   url: "https://tv.cctv.com/live/cctv12/"
+  # - name: "CCTV-13 新闻"
+  #   url: "https://tv.cctv.com/live/cctv13/"
 
 # 巡检间隔（秒）：定期检查各 Tab 是否存活、统计总下行流量与速率
-check_interval_seconds: 15
+check_interval_seconds: 1
 
 # Web UI 面板（FastAPI + Jinja2）
 web:

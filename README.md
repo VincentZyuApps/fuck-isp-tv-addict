@@ -1,25 +1,49 @@
-# fuck-isp-tv-addict
+# 📺 fuck-isp-tv-addict
 
 用浏览器同时挂多个电视直播 Tab，疯狂刷下行流量，附带一个 Web 面板实时看刷了多少。
 
-## 初衷
+## 💡 初衷
 
 傻逼运营商把上行限速了，据说是按**上行/下行比例**简单粗暴判断是否 PCDN 节点。上行刷不动，那就把下行刷上去，把比例拉回来。
 
-## 工作原理
+## ⚙️ 工作原理
 
 基于 Playwright 启动一个 Chromium 窗口，把配置里的直播频道各开一个 Tab 同时播放（自动静音、允许自动播放），统计总下行流量、实时速率、每个频道的流量，以及浏览器进程树的内存占用，并通过 FastAPI + Jinja2 的 Web 面板实时展示。
 
-## 功能特性
+## ✨ 功能特性
 
 - 多 Tab 同时挂机播放，单窗口不炸屏
 - 累计下行流量 / 实时速率 / 运行时长 / 活跃 Tab
 - 每个频道的单独下行流量统计
 - 浏览器进程树内存占用（RSS）采集
-- 下行速率折线图（Chart.js）
+- 每频道自动切换画质（超清/高清/标清/流畅/自动）
+- 下行速率折线图（Chart.js）+ 时间范围切换（30 秒 ~ 30 天）
+- 历史数据 SQLite 持久化（`data/stats.db`），自动清理过期数据
 - 深色 Web 面板，LXGW 文楷字体（jsDelivr CDN）
 
-## 项目结构
+## 📊 数据采样与存储
+
+展示与入库解耦（思路同 Beszel）：基础采样率 1 秒，数据先进入**内存环形缓冲**按档位粒度聚合、通过 SSE 推给前端（1 秒刷新，仅展示）；SQLite（`data/stats.db`，已被 git 忽略）按更低的「入库粒度」聚合落库，短档位统一 **60 秒**一次，避免高频写盘。
+
+| 档位 | 展示粒度 | 入库粒度 | 点数上限 | 数据保留期 |
+|------|----------|----------|----------|------------|
+| 30 秒 | 1s | 60s | 30 | 1 小时 |
+| 1 分钟 | 1s | 60s | 60 | 1 小时 |
+| 1 小时 | 5s | 60s | 720 | 2 小时 |
+| 12 小时 | 60s | 60s | 720 | 13 小时 |
+| 24 小时 | 120s | 120s | 720 | 25 小时 |
+| 1 周 | 15min | 15min | 672 | 8 天 |
+| 30 天 | 1h | 1h | 720 | 31 天 |
+
+重启后，内存中尚未落库的最近数据会丢失：短档位曲线会先显示已入库的 60s 点（30s 档可能短暂为空），随后按 1s 实时补满；长档位历史完整保留。
+
+**磁盘占用估算**（默认 5 频道：total + memory + ch0~ch4 共 7 条序列）：
+
+- 每档一行约 60 B（含 SQLite 页/索引开销），7 条序列全档存满约 2.3 万行
+- **稳态约 1.4 MB，30 天最大约 2~3 MB**（含 WAL），可忽略不计
+- 代码内置 `MAX_DISK_BYTES = 20 MB` 硬上限：超过自动清理长档位（12h/24h/1w/30d）数据，防止意外膨胀
+
+## 📁 项目结构
 
 ```
 fuck-isp-tv-addict/
@@ -27,13 +51,14 @@ fuck-isp-tv-addict/
 ├── config.example.yaml
 ├── config.yaml                  # 本地配置（git 忽略）
 ├── pyproject.toml
+├── data/                        # SQLite 采样数据库（运行时生成，git 忽略）
 └── src/
     └── fuck_isp_tv_addict/
         ├── __init__.py
         ├── __main__.py          # python -m fuck_isp_tv_addict
         ├── runner.py            # 启动浏览器 watcher + uvicorn
         ├── config.py            # 配置加载
-        ├── stats.py             # 流量/速率/内存统计
+        ├── stats.py             # 多档位聚合 + SQLite 持久化
         ├── console.py           # 带 emoji / 颜色的终端日志
         ├── watcher.py           # Playwright 浏览器管理 + 流量/内存采集
         └── web/
@@ -45,7 +70,7 @@ fuck-isp-tv-addict/
                 └── js/app.js
 ```
 
-## 快速开始
+## 🚀 快速开始
 
 需要 Python 3.13+，推荐用 [uv](https://docs.astral.sh/uv/)：
 
@@ -53,19 +78,19 @@ fuck-isp-tv-addict/
 # 安装依赖
 uv sync
 
-# 安装 Playwright 自带 Chromium（如果用系统浏览器可跳过）
-uv run playwright install chromium
-
-# 复制配置并按需修改（频道、浏览器路径、面板端口等）
+# 复制配置并按需修改（频道、面板端口等）
 cp config.example.yaml config.yaml
 
 # 运行（Ctrl+C 停止）
 uv run main.py
 ```
 
+> [!IMPORTANT]
+> 运行前记得在 `config.yaml` 里配置好你系统中的 Chrome 路径（`browser.executable_path`），例如 Windows 的 `C:\Program Files\Google\Chrome\Application\chrome.exe` 或 Linux 的 `/usr/bin/google-chrome`。本项目强制使用系统浏览器，**不会**通过 Playwright 下载 Chromium（避免偷偷占用磁盘）；路径留空会直接启动失败。
+
 启动后打开 <http://127.0.0.1:61209/> 查看面板。
 
-## 配置说明
+## 🔧 配置说明
 
 见 `config.example.yaml`，主要项：
 
@@ -76,7 +101,7 @@ uv run main.py
 - `check_interval_seconds`：状态巡检 / 速率统计间隔
 - `web.host` / `web.port`：Web 面板监听地址与端口。本机用 `127.0.0.1`；局域网访问改成 `0.0.0.0`
 
-## 使用场景
+## 🖥️ 使用场景
 
 - **本机 Win11**：`headless: false`，有头浏览器直接看效果，本地测试
 - **局域网 Linux 机器**：`headless: true` + `web.host: "0.0.0.0"`，无头常驻，局域网内用浏览器看面板
@@ -92,7 +117,7 @@ uv run main.py
 > [!TIP]
 > 也可以把它挂到 [MCSM](https://github.com/MCSManager/MCSManager)（MCSManager 面板）里当一个实例常驻：新建一个通用/命令行实例，启动命令填 `uv run main.py`（或 `python -m fuck_isp_tv_addict`），工作目录指向项目根目录即可，配合面板的自动重启、日志和开机自启更省心。
 
-## 声明
+## ⚠️ 声明
 
 > [!WARNING]
 > **叠加声明：本工具仅供学习研究，请自行斟酌使用，出事了别怪作者。**

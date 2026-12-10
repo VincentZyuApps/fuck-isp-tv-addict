@@ -18,7 +18,7 @@ async def run() -> None:
         console.error("配置", "config.yaml 中未配置任何 channels")
         raise SystemExit(1)
 
-    check_interval = int(cfg.get("check_interval_seconds", 15))
+    check_interval = float(cfg.get("check_interval_seconds", 1))
     stats = StatsStore(check_interval=check_interval)
     watcher = BrowserWatcher(cfg, stats)
     app = create_app(cfg, stats)

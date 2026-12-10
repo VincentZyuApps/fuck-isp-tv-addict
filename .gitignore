@@ -7,3 +7,9 @@ config.yaml
 
 # 本地私密 agent 笔记，不入库
 AGENT.LOCAL.md
+
+# 采样数据库
+data/
+
+# 旧版根目录采样库
+stats.db
