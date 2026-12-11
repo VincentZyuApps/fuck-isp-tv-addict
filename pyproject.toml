@@ -1,6 +1,6 @@
 [project]
 name = "fuck-isp-tv-addict"
-version = "0.4.5"
+version = "0.5.0"
 description = "多 Tab 直播挂机 CCTV 刷下行流量、看电视上瘾，对抗傻逼运营商 PCDN 上/下行比例判定"
 requires-python = ">=3.13"
 dependencies = [

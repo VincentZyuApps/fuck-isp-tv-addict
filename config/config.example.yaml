@@ -10,6 +10,10 @@ browser:
   # 建议开启静音，防止多个直播 Tab 同时外放声音
   mute_audio: true
 
+  # 定时回收浏览器（小时），0 = 关闭
+  # 长时间运行浏览器内存会缓慢增长，定期整窗重启可让它回落；本次会话各频道流量会保留
+  recycle_hours: 24
+
   # 浏览器可执行文件路径（留空则使用 Playwright 自带 Chromium）
   # 常见 Windows / Linux 默认路径参考：
   # [Windows]
@@ -62,6 +66,13 @@ channels:
 
 # 巡检间隔（秒）：定期检查各 Tab 是否存活、统计总下行流量与速率
 check_interval_seconds: 1
+
+# 统计存储（SQLite: data/stats.db）
+storage:
+  # 数据库文件大小上限（MB），超出后自动裁剪最老的长档位数据
+  max_disk_mb: 128
+  # 数据最长保留天数，超过的采样会被删除
+  max_age_days: 31
 
 # Web UI 面板（FastAPI + Jinja2）
 web:

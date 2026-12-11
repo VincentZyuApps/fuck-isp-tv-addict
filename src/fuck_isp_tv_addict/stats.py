@@ -27,7 +27,8 @@ RANGE_CONFIG: dict[str, dict[str, Any]] = {
 }
 
 PERSIST_SECONDS = 60
-MAX_DISK_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_DISK_MB = 128
+DEFAULT_MAX_AGE_DAYS = 31
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples (
@@ -52,7 +53,13 @@ class StatsStore:
     MIN_INTERVAL = 0.5
     MAX_INTERVAL = 60.0
 
-    def __init__(self, check_interval: float = 1.0, db_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        check_interval: float = 1.0,
+        db_path: str | Path | None = None,
+        max_disk_mb: float = DEFAULT_MAX_DISK_MB,
+        max_age_days: int = DEFAULT_MAX_AGE_DAYS,
+    ) -> None:
         self.started_at = time.time()
         self.base_interval = self._clamp(check_interval)
         self.range_key = "1m"
@@ -60,6 +67,8 @@ class StatsStore:
         self.rate_mbps = 0.0
         self.memory_mb = 0.0
         self.channels: list[dict[str, Any]] = []
+        self.max_disk_bytes = int(max_disk_mb * 1024 * 1024)
+        self.max_age_days = max(1, int(max_age_days))
 
         self._tick = 0
         self._accums: dict[tuple[str, str], list[float]] = {}
@@ -68,12 +77,46 @@ class StatsStore:
 
         self._db_path = Path(db_path) if db_path else DEFAULT_DB_PATH
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
         self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
-        self._lock = threading.Lock()
         self._pending: list[tuple[str, str, int, float]] = []
         self._last_flush = time.monotonic()
+        self._load_meta()
+
+    def _load_meta(self) -> None:
+        rows = dict(self._conn.execute("SELECT key, value FROM meta").fetchall())
+        starts = rows.get("stats_resets")
+        # 首次运行记 0，之后每次进程启动（累计被清零）加 1
+        self.stats_resets = int(starts) + 1 if starts is not None else 0
+        self.total_bytes_base = int(rows.get("total_bytes_all_time") or 0)
+        self.browser_restarts = int(rows.get("browser_restarts") or 0)
+        self.last_recycle_ts = int(rows.get("last_recycle_ts") or 0)
+        self._write_meta("stats_resets", self.stats_resets)
+
+    def _write_meta(self, key: str, value: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO meta(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(int(value))),
+            )
+            self._conn.commit()
+
+    def all_time_total(self) -> int:
+        return self.total_bytes_base + self.total_bytes
+
+    def bump_browser_restart(self) -> None:
+        self.browser_restarts += 1
+        self._write_meta("browser_restarts", self.browser_restarts)
+
+    def mark_recycle(self) -> None:
+        self.last_recycle_ts = int(time.time())
+        self._write_meta("last_recycle_ts", self.last_recycle_ts)
+
+    def persist_state(self) -> None:
+        self._write_meta("total_bytes_all_time", self.all_time_total())
 
     def _clamp(self, seconds: float) -> float:
         return max(self.MIN_INTERVAL, min(self.MAX_INTERVAL, float(seconds)))
@@ -130,6 +173,11 @@ class StatsStore:
                 "INSERT OR REPLACE INTO samples (series, range_key, ts, value) VALUES (?, ?, ?, ?)",
                 self._pending,
             )
+            self._conn.execute(
+                "INSERT INTO meta(key, value) VALUES('total_bytes_all_time', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (str(self.all_time_total()),),
+            )
             self._conn.commit()
         self._pending.clear()
         self._last_flush = time.monotonic()
@@ -138,19 +186,48 @@ class StatsStore:
     def total_bytes_db(self) -> int:
         try:
             size = self._db_path.stat().st_size
-            if size > MAX_DISK_BYTES:
-                with self._lock:
-                    self._conn.execute(
-                        "DELETE FROM samples WHERE range_key IN ('12h','24h','1w','30d')"
-                    )
-                    self._conn.commit()
+            if size > self.max_disk_bytes:
+                self._prune_long_ranges()
+                size = self._db_path.stat().st_size
             return size
         except OSError:
             return 0
 
+    def _prune_long_ranges(self) -> None:
+        # 磁盘超限时只裁剪最老的长档位数据，每次删 1/4，最多 4 轮，然后 VACUUM 回收空间
+        keys = ("12h", "24h", "1w", "30d")
+        placeholders = ",".join("?" * len(keys))
+        with self._lock:
+            for _ in range(4):
+                total, _min_ts = self._conn.execute(
+                    f"SELECT COUNT(*), MIN(ts) FROM samples "
+                    f"WHERE range_key IN ({placeholders})",
+                    keys,
+                ).fetchone()
+                if not total:
+                    break
+                offset = max(total // 4, 1)
+                cut = self._conn.execute(
+                    f"SELECT ts FROM samples WHERE range_key IN ({placeholders}) "
+                    f"ORDER BY ts LIMIT 1 OFFSET ?",
+                    (*keys, offset),
+                ).fetchone()
+                if cut is None:
+                    break
+                self._conn.execute(
+                    f"DELETE FROM samples WHERE range_key IN ({placeholders}) AND ts < ?",
+                    (*keys, cut[0]),
+                )
+                self._conn.commit()
+                if self._db_path.stat().st_size <= self.max_disk_bytes:
+                    break
+            self._conn.execute("VACUUM")
+
     def _cleanup_if_needed(self) -> None:
+        now = int(time.time())
+        global_cutoff = now - self.max_age_days * 86400
         cutoffs = {
-            key: int(time.time()) - int(cfg["retention_h"] * 3600)
+            key: max(global_cutoff, now - int(cfg["retention_h"] * 3600))
             for key, cfg in RANGE_CONFIG.items()
         }
         with self._lock:
@@ -161,12 +238,23 @@ class StatsStore:
             self._conn.commit()
 
     def cards(self) -> dict[str, Any]:
+        db_bytes = self.total_bytes_db()
+        total = self.all_time_total()
         return {
             "uptime_seconds": int(time.time() - self.started_at),
             "range": self.range_key,
             "range_label": RANGE_CONFIG[self.range_key]["label"],
-            "total_bytes": self.total_bytes,
-            "total_bytes_h": format_bytes(self.total_bytes),
+            "total_bytes": total,
+            "total_bytes_h": format_bytes(total),
+            "session_bytes": self.total_bytes,
+            "session_bytes_h": format_bytes(self.total_bytes),
+            "db_bytes": db_bytes,
+            "db_bytes_h": format_bytes(db_bytes),
+            "db_max_mb": self.max_disk_bytes // (1024 * 1024),
+            "db_max_age_days": self.max_age_days,
+            "browser_restarts": self.browser_restarts,
+            "stats_resets": self.stats_resets,
+            "last_recycle_ts": self.last_recycle_ts,
             "rate_mbps": round(self.rate_mbps, 2),
             "memory_mb": round(self.memory_mb, 1),
             "active_tabs": len(self.channels),
@@ -176,6 +264,7 @@ class StatsStore:
                     "url": ch["url"],
                     "bytes": ch["bytes"],
                     "bytes_h": format_bytes(ch["bytes"]),
+                    "status": ch.get("status", "unknown"),
                 }
                 for ch in self.channels
             ],

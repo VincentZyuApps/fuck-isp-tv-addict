@@ -36,6 +36,13 @@ function setStatus(ok) {
   $id("status-text").textContent = ok ? "🟢 运行中" : "🔴 连接断开";
 }
 
+const STATUS_META = {
+  playing: { icon: "🟢", label: "播放中", cls: "st-playing" },
+  paused: { icon: "🟡", label: "已暂停", cls: "st-paused" },
+  blank: { icon: "⚪", label: "停播/缓冲", cls: "st-blank" },
+  unknown: { icon: "❔", label: "未知", cls: "st-unknown" },
+};
+
 function renderChannels(channels) {
   const tbody = $id("channels-body");
   tbody.innerHTML = "";
@@ -46,11 +53,29 @@ function renderChannels(channels) {
     const url = document.createElement("td");
     url.textContent = ch.url;
     url.className = "url-cell";
+    const status = document.createElement("td");
+    const meta = STATUS_META[ch.status] || STATUS_META.unknown;
+    status.textContent = `${meta.icon} ${meta.label}`;
+    status.className = "status-cell " + meta.cls;
     const bytes = document.createElement("td");
     bytes.textContent = ch.bytes_h;
     bytes.className = "num";
-    tr.append(name, url, bytes);
+    tr.append(name, url, status, bytes);
     tbody.appendChild(tr);
+  }
+}
+
+function renderMetaChips(d) {
+  $id("stat-browser-restarts").textContent = d.browser_restarts;
+  $id("stat-resets").textContent = d.stats_resets;
+  const chip = $id("chip-last-recycle");
+  if (d.last_recycle_ts) {
+    chip.hidden = false;
+    $id("stat-last-recycle").textContent = new Date(
+      d.last_recycle_ts * 1000
+    ).toLocaleString();
+  } else {
+    chip.hidden = true;
   }
 }
 
@@ -60,6 +85,10 @@ function applyCards(d) {
   $id("stat-memory").textContent = d.memory_mb.toFixed(1) + " MB";
   $id("stat-uptime").textContent = fmtUptime(d.uptime_seconds);
   $id("stat-tabs").textContent = d.active_tabs;
+  $id("stat-db").textContent = d.db_bytes_h;
+  $id("stat-db-sub").textContent =
+    `/ ${d.db_max_mb} MB · 保留 ${d.db_max_age_days} 天`;
+  renderMetaChips(d);
   renderChannels(d.channels);
   setStatus(true);
 }
@@ -218,17 +247,12 @@ function makeChart(ctx, label, maxTicks = 8) {
 
 function initCharts() {
   mainChart = makeChart($id("rate-chart"), "下行速率 (Mbps)");
-  const minis = [
-    ["memory", "浏览器内存 (MB)"],
-    ["ch0", "CCTV-1 速率 (Mbps)"],
-    ["ch1", "CCTV-2 速率 (Mbps)"],
-    ["ch2", "CCTV-3 速率 (Mbps)"],
-    ["ch3", "CCTV-4 速率 (Mbps)"],
-    ["ch4", "CCTV-5 速率 (Mbps)"],
-  ];
-  for (const [key, label] of minis) {
+  document.querySelectorAll("[data-chart]").forEach((panel) => {
+    const key = panel.dataset.chart;
+    const name = panel.dataset.name || key;
+    const label = key === "memory" ? `${name} (MB)` : `${name} 速率 (Mbps)`;
     miniCharts[key] = makeChart($id(`chart-${key}`), label, 4);
-  }
+  });
 }
 
 async function loadInitial() {

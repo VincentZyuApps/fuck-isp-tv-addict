@@ -31,11 +31,19 @@ def create_app(cfg: dict[str, Any], stats: StatsStore) -> FastAPI:
 
     @app.get("/")
     async def index(request: Request):
+        channels = [
+            ch.get("name") or f"Channel-{idx + 1}"
+            for idx, ch in enumerate(cfg.get("channels") or [])
+        ]
         return templates.TemplateResponse(
             request,
             "index.html",
-            {"range": stats.range_key, "ranges": RANGE_CONFIG},
+            {"range": stats.range_key, "ranges": RANGE_CONFIG, "channels": channels},
         )
+
+    @app.get("/api/health")
+    async def api_health():
+        return {"ok": True}
 
     @app.get("/api/stats")
     async def api_stats():

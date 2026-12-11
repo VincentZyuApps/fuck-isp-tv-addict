@@ -40,6 +40,8 @@ QUALITY_ITEM_IDS: dict[str, str] = {
 HEALTH_CHECK_SECONDS = 10
 STALL_RELOAD_SECONDS = 180
 BROWSER_RESTART_DELAY = 5
+QUALITY_RETRY_INTERVAL = 300
+QUALITY_MAX_RETRIES = 2
 
 
 def normalize_quality(value: Any) -> str:
@@ -54,6 +56,7 @@ class BrowserWatcher:
         self.headless = bool(browser_cfg.get("headless", False))
         self.mute_audio = bool(browser_cfg.get("mute_audio", True))
         self.executable_path = (browser_cfg.get("executable_path") or "").strip() or None
+        self.recycle_hours = float(browser_cfg.get("recycle_hours") or 0)
         self.channels = cfg.get("channels") or []
         self.check_interval = float(cfg.get("check_interval_seconds", 1))
         self._stop = asyncio.Event()
@@ -61,6 +64,7 @@ class BrowserWatcher:
         self._roots: list[psutil.Process] = []
         self._before_pids: set[int] = set()
         self._quality_tasks: set[asyncio.Task[None]] = set()
+        self._recycle_requested = False
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self.run())
@@ -111,8 +115,13 @@ class BrowserWatcher:
                     console.error("浏览器", f"异常退出: {exc}")
                 if self._stop.is_set():
                     break
-                alive = any(root.is_running() for root in self._roots)
-                reason = "浏览器已断开" if not alive else "浏览器会话结束"
+                self.stats.bump_browser_restart()
+                if self._recycle_requested:
+                    self._recycle_requested = False
+                    reason = f"定时回收完成（每 {self.recycle_hours:g} 小时）"
+                else:
+                    alive = any(root.is_running() for root in self._roots)
+                    reason = "浏览器已断开" if not alive else "浏览器会话结束"
                 console.warn("浏览器", f"{reason}，{BROWSER_RESTART_DELAY} 秒后自动重启")
                 try:
                     await asyncio.wait_for(self._stop.wait(), timeout=BROWSER_RESTART_DELAY)
@@ -123,6 +132,11 @@ class BrowserWatcher:
                 task.cancel()
 
     async def _run_browser(self) -> None:
+        # 浏览器重启时按频道名保留本次会话流量，仅进程重启才归零
+        carried = {
+            entry.get("name"): int(entry.get("bytes", 0))
+            for entry in self.stats.channels
+        }
         self.stats.channels.clear()
         self._before_pids = {proc.pid for proc in psutil.process_iter(["pid"])}
 
@@ -157,7 +171,7 @@ class BrowserWatcher:
             stop_wait = asyncio.create_task(self._stop.wait())
             try:
                 for idx, ch in enumerate(self.channels):
-                    pages.append(await self._open_channel(context, idx, ch))
+                    pages.append(await self._open_channel(context, idx, ch, carried))
                 console.ok("运行中", "所有 Tab 已打开，按 Ctrl+C 优雅停止")
                 health = asyncio.create_task(self._health_loop(browser, pages))
                 await asyncio.wait(
@@ -181,11 +195,16 @@ class BrowserWatcher:
                     console.ok("完成", "浏览器已安全关闭")
 
     async def _open_channel(
-        self, context: Any, idx: int, ch: dict[str, Any]
+        self, context: Any, idx: int, ch: dict[str, Any], carried: dict[str, int]
     ) -> dict[str, Any]:
         name = ch.get("name", f"Channel-{idx + 1}")
         url = ch["url"]
-        entry: dict[str, Any] = {"name": name, "url": url, "bytes": 0}
+        entry: dict[str, Any] = {
+            "name": name,
+            "url": url,
+            "bytes": carried.get(name, 0),
+            "status": "unknown",
+        }
         self.stats.channels.append(entry)
 
         page = await context.new_page()
@@ -203,14 +222,19 @@ class BrowserWatcher:
             await page.goto(url, wait_until="domcontentloaded", timeout=30000)
         except Exception as exc:
             console.warn(name, f"首次加载超时/异常: {exc}")
-        self._schedule_quality(page, name, quality_key)
-        return {
+        item: dict[str, Any] = {
             "page": page,
             "cdp": cdp,
             "name": name,
             "url": url,
             "quality": quality_key,
+            "entry": entry,
+            "quality_ok": False,
+            "quality_retries": 0,
+            "quality_retry_at": 0.0,
         }
+        self._schedule_quality(item)
+        return item
 
     def _make_counter(self, entry: dict[str, Any]) -> Any:
         def on_finished(event: dict[str, Any]) -> None:
@@ -224,12 +248,16 @@ class BrowserWatcher:
 
         return on_finished
 
-    def _schedule_quality(self, page: Any, name: str, quality_key: str) -> None:
-        task = asyncio.create_task(self._apply_quality(page, name, quality_key))
+    def _schedule_quality(self, item: dict[str, Any]) -> None:
+        task = asyncio.create_task(self._apply_quality(item))
         self._quality_tasks.add(task)
         task.add_done_callback(self._quality_tasks.discard)
 
-    async def _apply_quality(self, page: Any, name: str, quality_key: str) -> None:
+    async def _apply_quality(self, item: dict[str, Any]) -> None:
+        page = item["page"]
+        name = item["name"]
+        quality_key = item["quality"]
+        item["quality_ok"] = False
         item_id = QUALITY_ITEM_IDS.get(quality_key)
         if not item_id:
             return
@@ -240,28 +268,42 @@ class BrowserWatcher:
                                             state="attached")
                 await page.hover("#player_resolution_player", timeout=10000)
                 await page.wait_for_timeout(800)
-                item = page.locator(f"#{item_id}")
+                target = page.locator(f"#{item_id}")
                 try:
-                    await item.wait_for(state="visible", timeout=3000)
+                    await target.wait_for(state="visible", timeout=3000)
                 except Exception:
                     await page.click("#player_resolution_player", timeout=10000)
-                    await item.wait_for(state="visible", timeout=3000)
-                await item.click()
+                    await target.wait_for(state="visible", timeout=3000)
+                await target.click()
                 await page.wait_for_timeout(500)
+                item["quality_ok"] = True
+                item["quality_retry_at"] = 0.0
                 console.ok(name, f"画质已切换为 {quality_key}")
                 return
             except Exception as exc:
                 last_error = exc
                 if attempt < 3 and not self._stop.is_set():
                     await asyncio.sleep(3)
-        if not self._stop.is_set():
-            console.warn(name, f"画质切换失败 ({quality_key}): {last_error}")
+        if self._stop.is_set():
+            return
+        if item["quality_retries"] < QUALITY_MAX_RETRIES:
+            item["quality_retries"] += 1
+            item["quality_retry_at"] = time.monotonic() + QUALITY_RETRY_INTERVAL
+            console.warn(
+                name,
+                f"画质切换失败 ({quality_key}): {last_error}，"
+                f"{QUALITY_RETRY_INTERVAL // 60} 分钟后重试"
+                f" ({item['quality_retries']}/{QUALITY_MAX_RETRIES})",
+            )
+        else:
+            console.warn(name, f"画质切换失败 ({quality_key})，已达重试上限，放弃")
 
     async def _health_loop(
         self, browser: Any, pages: list[dict[str, Any]]
     ) -> None:
         last_bytes = self.stats.total_bytes
         last_progress = time.monotonic()
+        started = time.monotonic()
         pause_hits: dict[str, int] = {}
         cooldown: dict[str, float] = {}
         while not self._stop.is_set():
@@ -271,6 +313,16 @@ class BrowserWatcher:
             except asyncio.TimeoutError:
                 pass
 
+            now = time.monotonic()
+            if self.recycle_hours > 0 and now - started >= self.recycle_hours * 3600:
+                console.warn(
+                    "浏览器",
+                    f"已连续运行 {self.recycle_hours:g} 小时，定时回收浏览器",
+                )
+                self._recycle_requested = True
+                self.stats.mark_recycle()
+                return
+
             if not browser.is_connected():
                 console.warn("浏览器", "Playwright 连接已断开")
                 return
@@ -278,7 +330,6 @@ class BrowserWatcher:
                 console.warn("浏览器", "有 Tab 已关闭")
                 return
 
-            now = time.monotonic()
             if self.stats.total_bytes != last_bytes:
                 last_bytes = self.stats.total_bytes
                 last_progress = now
@@ -292,10 +343,16 @@ class BrowserWatcher:
                     await self._reload_page(item)
 
             for item in pages:
+                retry_at = item.get("quality_retry_at") or 0.0
+                if not item.get("quality_ok") and retry_at and now >= retry_at:
+                    item["quality_retry_at"] = 0.0
+                    self._schedule_quality(item)
+
+            for item in pages:
                 name = item["name"]
                 if now < cooldown.get(name, 0.0):
                     continue
-                if await self._resume_if_paused(item):
+                if await self._check_playback(item):
                     hits = pause_hits.get(name, 0) + 1
                     pause_hits[name] = hits
                     if hits >= 2:
@@ -312,32 +369,44 @@ class BrowserWatcher:
                     pause_hits[name] = 0
                     item["reloads"] = 0
 
-    async def _resume_if_paused(self, item: dict[str, Any]) -> bool:
+    async def _check_playback(self, item: dict[str, Any]) -> bool:
         page = item["page"]
         if page.is_closed():
+            item["entry"]["status"] = "unknown"
             return False
         try:
-            paused = await page.evaluate(
+            info = await page.evaluate(
                 "() => { const v = document.querySelector('video');"
-                " return v ? v.paused : true; }"
+                " if (!v) return null;"
+                " return {paused: v.paused, rs: v.readyState,"
+                " w: v.videoWidth, h: v.videoHeight}; }"
             )
         except Exception:
+            item["entry"]["status"] = "unknown"
             return False
-        if not paused:
+        if not info:
+            item["entry"]["status"] = "blank"
             return False
-        try:
-            await item["cdp"].send(
-                "Runtime.evaluate",
-                {
-                    "expression": "document.querySelector('video')?.play()",
-                    "userGesture": True,
-                    "awaitPromise": True,
-                },
-            )
-            console.warn(item["name"], "检测到暂停，已尝试恢复播放")
-        except Exception:
-            pass
-        return True
+        if info["paused"]:
+            item["entry"]["status"] = "paused"
+            try:
+                await item["cdp"].send(
+                    "Runtime.evaluate",
+                    {
+                        "expression": "document.querySelector('video')?.play()",
+                        "userGesture": True,
+                        "awaitPromise": True,
+                    },
+                )
+                console.warn(item["name"], "检测到暂停，已尝试恢复播放")
+            except Exception:
+                pass
+            return True
+        if not info["w"] or not info["h"] or not info["rs"]:
+            item["entry"]["status"] = "blank"
+        else:
+            item["entry"]["status"] = "playing"
+        return False
 
     async def _reload_page(self, item: dict[str, Any]) -> None:
         page = item["page"]
@@ -345,7 +414,11 @@ class BrowserWatcher:
             return
         try:
             await page.goto(item["url"], wait_until="domcontentloaded", timeout=30000)
-            self._schedule_quality(page, item["name"], item["quality"])
+            item["quality_ok"] = False
+            item["quality_retries"] = 0
+            item["quality_retry_at"] = 0.0
+            item["entry"]["status"] = "unknown"
+            self._schedule_quality(item)
         except Exception as exc:
             console.warn(item["name"], f"重载失败: {exc}")
 
@@ -383,7 +456,8 @@ class BrowserWatcher:
             if now - last_log >= 10:
                 console.stats(
                     "状态",
-                    f"运行 {int(now - start)}s | 累计下行: {format_bytes(total)} | "
+                    f"运行 {int(now - start)}s | 历史累计下行: "
+                    f"{format_bytes(self.stats.all_time_total())} | "
                     f"近 {dt:.0f}s 平均速率: {mbps:.2f} Mbps | "
                     f"内存: {self.stats.memory_mb:.0f} MB | 活跃 Tab: {len(self.stats.channels)}",
                 )

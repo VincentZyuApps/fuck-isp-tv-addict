@@ -93,6 +93,56 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
+.card .sub {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -6px 0 20px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.chip b {
+  color: var(--text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-cell {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status-cell.st-playing {
+  color: #4ade80;
+}
+
+.status-cell.st-paused {
+  color: #facc15;
+}
+
+.status-cell.st-blank,
+.status-cell.st-unknown {
+  color: var(--muted);
+}
+
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);

@@ -40,7 +40,18 @@
       <div class="label">📺 活跃 Tab</div>
       <div class="value" id="stat-tabs">--</div>
     </div>
+    <div class="card">
+      <div class="label">💾 数据库占用</div>
+      <div class="value" id="stat-db">--</div>
+      <div class="sub" id="stat-db-sub">--</div>
+    </div>
   </section>
+
+  <div class="meta-chips">
+    <span class="chip">🔄 浏览器重启 <b id="stat-browser-restarts">--</b> 次</span>
+    <span class="chip">♻️ 统计重置 <b id="stat-resets">--</b> 次</span>
+    <span class="chip" id="chip-last-recycle" hidden>🕒 最近回收 <b id="stat-last-recycle">--</b></span>
+  </div>
 
   <section class="panel">
     <div class="panel-head">
@@ -61,37 +72,23 @@
   </section>
 
   <section class="charts-grid" id="charts-grid">
-    <section class="panel mini" data-chart="memory">
+    <section class="panel mini" data-chart="memory" data-name="浏览器内存">
       <h2>🧠 浏览器内存</h2>
       <div class="chart-wrap small"><canvas id="chart-memory"></canvas></div>
     </section>
-    <section class="panel mini" data-chart="ch0">
-      <h2>📺 CCTV-1</h2>
-      <div class="chart-wrap small"><canvas id="chart-ch0"></canvas></div>
+    {% for name in channels %}
+    <section class="panel mini" data-chart="ch{{ loop.index0 }}" data-name="{{ name }}">
+      <h2>📺 {{ name }}</h2>
+      <div class="chart-wrap small"><canvas id="chart-ch{{ loop.index0 }}"></canvas></div>
     </section>
-    <section class="panel mini" data-chart="ch1">
-      <h2>📺 CCTV-2</h2>
-      <div class="chart-wrap small"><canvas id="chart-ch1"></canvas></div>
-    </section>
-    <section class="panel mini" data-chart="ch2">
-      <h2>📺 CCTV-3</h2>
-      <div class="chart-wrap small"><canvas id="chart-ch2"></canvas></div>
-    </section>
-    <section class="panel mini" data-chart="ch3">
-      <h2>📺 CCTV-4</h2>
-      <div class="chart-wrap small"><canvas id="chart-ch3"></canvas></div>
-    </section>
-    <section class="panel mini" data-chart="ch4">
-      <h2>📺 CCTV-5</h2>
-      <div class="chart-wrap small"><canvas id="chart-ch4"></canvas></div>
-    </section>
+    {% endfor %}
   </section>
 
   <section class="panel">
     <h2>📊 频道流量</h2>
     <table>
       <thead>
-        <tr><th>📺 频道</th><th>🔗 地址</th><th class="num">📥 下行流量</th></tr>
+        <tr><th>📺 频道</th><th>🔗 地址</th><th>🟢 状态</th><th class="num">📥 下行流量</th></tr>
       </thead>
       <tbody id="channels-body"></tbody>
     </table>

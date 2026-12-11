@@ -29,7 +29,7 @@ def _probe_url(host: str, port: int) -> str:
         host = "127.0.0.1"
     elif host == "::":
         host = "[::1]"
-    return f"http://{host}:{port}/api/stats"
+    return f"http://{host}:{port}/api/health"
 
 
 def _web_watchdog(
@@ -70,7 +70,12 @@ async def run() -> None:
         raise SystemExit(1)
 
     check_interval = float(cfg.get("check_interval_seconds", 1))
-    stats = StatsStore(check_interval=check_interval)
+    storage_cfg = cfg.get("storage") or {}
+    stats = StatsStore(
+        check_interval=check_interval,
+        max_disk_mb=float(storage_cfg.get("max_disk_mb", 128)),
+        max_age_days=int(storage_cfg.get("max_age_days", 31)),
+    )
     watcher = BrowserWatcher(cfg, stats)
     app = create_app(cfg, stats)
 
@@ -123,6 +128,26 @@ async def run() -> None:
         daemon=True,
     ).start()
 
+    # 退出时关闭浏览器会让 Playwright 驱动抛 «Connection closed»，
+    # 这类残留 Future 只在退出阶段忽略，其余异常照常上报
+    loop = asyncio.get_running_loop()
+    previous_handler = loop.get_exception_handler()
+
+    def _quiet_playwright_shutdown(loop: asyncio.AbstractEventLoop, context: dict) -> None:
+        exc = context.get("exception")
+        if (
+            app.state.shutting_down
+            and exc is not None
+            and "Connection closed while reading from the driver" in str(exc)
+        ):
+            return
+        if previous_handler is not None:
+            previous_handler(loop, context)
+        else:
+            loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_quiet_playwright_shutdown)
+
     console.info("面板", f"Web UI 已启动: http://{host}:{port}/")
     await watcher.start()
     try:
@@ -130,6 +155,7 @@ async def run() -> None:
     finally:
         probe_finished.set()
         await watcher.shutdown()
+        stats.persist_state()
         console.bye("退出", "所有 Tab 已关闭，拜拜~")
 
 

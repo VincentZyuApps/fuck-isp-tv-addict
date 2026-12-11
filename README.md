@@ -13,15 +13,43 @@
 ## ✨ 功能特性
 
 - 多 Tab 同时挂机播放，单窗口不炸屏
+- 面板完全由配置驱动：`channels` 增删频道后自动生成对应曲线，无需改代码
 - 累计下行流量 / 实时速率 / 运行时长 / 活跃 Tab
 - 下行流量基于 CDP 精确计量（HLS 分片没有 `content-length` 也不漏计）
 - 自愈看门狗：浏览器 / Tab 断开自动重启，播放器暂停自动恢复 / 重载，长时间无流量自动刷新（对停播频道退避重试）；面板连续无响应自动退出等待外部重启
-- 每个频道的单独下行流量统计
+- 浏览器定时回收（默认 24 小时，可关闭），回收时保留本次会话各频道流量
+- 每个频道的单独下行流量统计与播放状态（播放中 / 暂停 / 停播黑屏）
 - 浏览器进程树内存占用采集（PID 去重；Linux 用 PSS，避免共享内存重复计数）
-- 每频道自动切换画质（超清/高清/标清/流畅/自动）
+- 每频道自动切换画质（超清/高清/标清/流畅/自动），失败自动退避重试
 - 下行速率折线图（Chart.js）+ 时间范围切换（30 秒 ~ 30 天）
-- 历史数据 SQLite 持久化（`data/stats.db`），自动清理过期数据
+- 历史数据 SQLite 持久化（`data/stats.db`），自动清理过期数据；数据库占用卡片实时显示已用 / 上限 / 保留天数
+- 浏览器重启次数、统计重置次数、最近回收时间持久化到 SQLite，重启进程不丢失
+- 轻量 `GET /api/health` 健康检查接口（供进程级看门狗使用）
 - 深色 Web 面板，LXGW 文楷字体（jsDelivr CDN）
+
+## 🧰 技术栈
+
+[![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9)](https://docs.astral.sh/uv/)
+[![Playwright](https://img.shields.io/badge/Playwright-1.65%2B-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Uvicorn](https://img.shields.io/badge/Uvicorn-0.32%2B-499848)](https://www.uvicorn.org/)
+[![Jinja2](https://img.shields.io/badge/Jinja2-3.1-B41717?logo=jinja&logoColor=white)](https://jinja.palletsprojects.com/)
+[![Chart.js](https://img.shields.io/badge/Chart.js-4.4-FF6384?logo=chartdotjs&logoColor=white)](https://www.chartjs.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
+[![psutil](https://img.shields.io/badge/psutil-6.0-3776AB)](https://github.com/giampaolo/psutil)
+
+| 类别 | 技术 | 用途 |
+|------|------|------|
+| 语言 / 运行时 | Python 3.13+ | 主程序 |
+| 依赖管理 | [uv](https://docs.astral.sh/uv/) | 安装、锁定依赖与运行 |
+| 浏览器自动化 | [Playwright](https://playwright.dev/) + 系统 Chrome/Chromium | 多 Tab 挂播、CDP 流量计量 |
+| Web 框架 | [FastAPI](https://fastapi.tiangolo.com/) + [Uvicorn](https://www.uvicorn.org/) | HTTP API、SSE 实时推送 |
+| 模板 / 静态 | [Jinja2](https://jinja.palletsprojects.com/) + 原生 JS/CSS | 服务端渲染面板 |
+| 图表 | [Chart.js](https://www.chartjs.org/) 4.4（jsDelivr CDN） | 速率 / 内存曲线 |
+| 存储 | SQLite（标准库 `sqlite3`） | 历史采样与持久化计数 |
+| 系统信息 | [psutil](https://github.com/giampaolo/psutil) | 浏览器进程树内存采集 |
+| 配置 | [PyYAML](https://pyyaml.org/) | `config/config.yaml` 解析 |
 
 ## 📸 预览
 
@@ -49,13 +77,13 @@ Web 面板实时展示累计下行、实时速率、进程内存与各频道流�
 
 > 入库粒度现统一为 **60s**（所有档位一致）；长档位曲线在查询时按上表展示粒度聚合。
 
-重启后，内存中尚未落库的最近数据会丢失：短档位曲线会先显示已入库的 60s 点（30s 档可能短暂为空），随后按 1s 实时补满；长档位历史完整保留。
+重启后，内存中尚未落库的最近数据会丢失：短档位曲线会先显示已入库的 60s 点（30s 档可能短暂为空），随后按 1s 实时补满；长档位历史完整保留。历史累计下行、浏览器重启次数、统计重置次数与最近回收时间同样持久化在 SQLite 中，重启进程不会丢失。
 
 **磁盘占用估算**（默认 5 频道：total + memory + ch0~ch4 共 7 条序列）：
 
-- 每档一行约 60 B（含 SQLite 页/索引开销），7 条序列全档存满约 41 万行
-- **稳态约 25~30 MB，30 天最大约 35 MB**（含 WAL），可忽略不计
-- 代码内置 `MAX_DISK_BYTES = 64 MB` 硬上限：超过自动清理长档位（12h/24h/1w/30d）数据，防止意外膨胀
+- 每行约 90 B（含 SQLite 页/索引开销），7 条序列全档存满约 41 万行
+- **稳态约 25~30 MB，30 天最大约 38 MB**（含 WAL），可忽略不计
+- 两个可配置上限：`storage.max_disk_mb`（默认 **128 MB**）与 `storage.max_age_days`（默认 **31 天**）；超限时自动裁剪最老的长档位数据并回收空间，防止意外膨胀
 
 ## 📈 下行流量估算
 
@@ -131,9 +159,12 @@ uv run main.py
 
 - `browser.headless`：无头模式。`false` 有头（本地调试能看到窗口在播）；`true` 无头（服务器常驻）
 - `browser.mute_audio`：静音，防止多个 Tab 同时外放
-- `browser.executable_path`：系统浏览器路径，留空则用 Playwright 自带 Chromium
-- `channels`：要挂的直播频道列表（名称 + URL），同一个窗口内各开一个 Tab
+- `browser.recycle_hours`：定时回收浏览器（小时），默认 `24`；`0` 关闭。回收时按频道名保留本次会话流量
+- `browser.executable_path`：系统浏览器路径，留空会启动失败（不会下载 Playwright 自带 Chromium）
+- `channels`：要挂的直播频道列表（名称 + URL），同一个窗口内各开一个 Tab；面板曲线随频道数量自动生成
 - `check_interval_seconds`：状态巡检 / 速率统计间隔
+- `storage.max_disk_mb`：SQLite 文件大小上限（MB），默认 `128`，超限自动裁剪最老的长档位数据
+- `storage.max_age_days`：采样数据最长保留天数，默认 `31`
 - `web.host` / `web.port`：Web 面板监听地址与端口。本机用 `127.0.0.1`；局域网访问改成 `0.0.0.0`
 
 ## 🖥️ 使用场景
