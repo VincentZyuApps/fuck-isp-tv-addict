@@ -30,14 +30,14 @@
 ## 🧰 技术栈
 
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9)](https://docs.astral.sh/uv/)
+[![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9?logo=python&logoColor=white)](https://docs.astral.sh/uv/)
 [![Playwright](https://img.shields.io/badge/Playwright%20%2B%20Chrome-1.65%2B-2EAD33?logo=googlechrome&logoColor=white)](https://playwright.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Uvicorn](https://img.shields.io/badge/Uvicorn-0.32%2B-499848)](https://www.uvicorn.org/)
+[![Uvicorn](https://img.shields.io/badge/Uvicorn-0.32%2B-499848?logo=python&logoColor=white)](https://www.uvicorn.org/)
 [![Jinja2](https://img.shields.io/badge/Jinja2-3.1-B41717?logo=jinja&logoColor=white)](https://jinja.palletsprojects.com/)
 [![Chart.js](https://img.shields.io/badge/Chart.js-4.4-FF6384?logo=chartdotjs&logoColor=white)](https://www.chartjs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
-[![psutil](https://img.shields.io/badge/psutil-6.0-3776AB)](https://github.com/giampaolo/psutil)
+[![psutil](https://img.shields.io/badge/psutil-6.0-3776AB?logo=python&logoColor=white)](https://github.com/giampaolo/psutil)
 
 | 类别 | 技术 | 用途 |
 |------|------|------|
