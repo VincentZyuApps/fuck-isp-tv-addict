@@ -37,11 +37,25 @@ QUALITY_ITEM_IDS: dict[str, str] = {
     "auto": "resolution_item_auto_player",
 }
 
+QUALITY_FALLBACK_ORDER = ["720", "540", "480", "360"]
+
+
+def quality_ladder(quality_key: str) -> list[str]:
+    if quality_key not in QUALITY_ITEM_IDS:
+        return []
+    if quality_key == "auto":
+        return ["auto"]
+    start = QUALITY_FALLBACK_ORDER.index(quality_key)
+    return QUALITY_FALLBACK_ORDER[start:]
+
+
 HEALTH_CHECK_SECONDS = 10
 STALL_RELOAD_SECONDS = 180
 BROWSER_RESTART_DELAY = 5
 QUALITY_RETRY_INTERVAL = 300
 QUALITY_MAX_RETRIES = 2
+PROBE_TIMEOUT_SECONDS = 8
+PROBE_FAIL_RELOAD_THRESHOLD = 3
 
 
 def normalize_quality(value: Any) -> str:
@@ -258,32 +272,42 @@ class BrowserWatcher:
         name = item["name"]
         quality_key = item["quality"]
         item["quality_ok"] = False
-        item_id = QUALITY_ITEM_IDS.get(quality_key)
-        if not item_id:
-            return
+        ladder = quality_ladder(quality_key)
         last_error: Exception | None = None
-        for attempt in range(1, 4):
-            try:
-                await page.wait_for_selector("#player_resolution_player", timeout=30000,
-                                            state="attached")
-                await page.hover("#player_resolution_player", timeout=10000)
-                await page.wait_for_timeout(800)
-                target = page.locator(f"#{item_id}")
+        for idx, target_key in enumerate(ladder):
+            item_id = QUALITY_ITEM_IDS[target_key]
+            for attempt in range(1, 4):
                 try:
-                    await target.wait_for(state="visible", timeout=3000)
-                except Exception:
-                    await page.click("#player_resolution_player", timeout=10000)
-                    await target.wait_for(state="visible", timeout=3000)
-                await target.click()
-                await page.wait_for_timeout(500)
-                item["quality_ok"] = True
-                item["quality_retry_at"] = 0.0
-                console.ok(name, f"画质已切换为 {quality_key}")
+                    await page.wait_for_selector("#player_resolution_player",
+                                                timeout=30000, state="attached")
+                    await page.hover("#player_resolution_player", timeout=10000)
+                    await page.wait_for_timeout(800)
+                    target = page.locator(f"#{item_id}")
+                    try:
+                        await target.wait_for(state="visible", timeout=3000)
+                    except Exception:
+                        await page.click("#player_resolution_player", timeout=10000)
+                        await target.wait_for(state="visible", timeout=3000)
+                    await target.click()
+                    await page.wait_for_timeout(500)
+                    item["quality_ok"] = True
+                    item["quality_retry_at"] = 0.0
+                    if target_key == quality_key:
+                        console.ok(name, f"画质已切换为 {target_key}")
+                    else:
+                        console.ok(
+                            name,
+                            f"画质 {quality_key} 不可用，已回退为 {target_key}",
+                        )
+                    return
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < 3 and not self._stop.is_set():
+                        await asyncio.sleep(3)
+            if self._stop.is_set():
                 return
-            except Exception as exc:
-                last_error = exc
-                if attempt < 3 and not self._stop.is_set():
-                    await asyncio.sleep(3)
+            if idx + 1 < len(ladder):
+                console.warn(name, f"画质 {target_key} 切换失败，尝试更低画质")
         if self._stop.is_set():
             return
         if item["quality_retries"] < QUALITY_MAX_RETRIES:
@@ -305,6 +329,7 @@ class BrowserWatcher:
         last_progress = time.monotonic()
         started = time.monotonic()
         pause_hits: dict[str, int] = {}
+        probe_fails: dict[str, int] = {}
         cooldown: dict[str, float] = {}
         while not self._stop.is_set():
             try:
@@ -339,6 +364,7 @@ class BrowserWatcher:
                 )
                 last_progress = now
                 pause_hits.clear()
+                probe_fails.clear()
                 for item in pages:
                     await self._reload_page(item)
 
@@ -352,41 +378,65 @@ class BrowserWatcher:
                 name = item["name"]
                 if now < cooldown.get(name, 0.0):
                     continue
-                if await self._check_playback(item):
+                state = await self._check_playback(item)
+                if state == "error":
+                    fails = probe_fails.get(name, 0) + 1
+                    probe_fails[name] = fails
+                    if fails >= PROBE_FAIL_RELOAD_THRESHOLD:
+                        probe_fails[name] = 0
+                        console.warn(name, f"连续 {fails} 次播放检测异常，重载 Tab")
+                        await self._reload_with_backoff(item, pause_hits, cooldown, now)
+                    continue
+                probe_fails[name] = 0
+                if state == "paused":
                     hits = pause_hits.get(name, 0) + 1
                     pause_hits[name] = hits
                     if hits >= 2:
                         console.warn(name, "播放器持续暂停，重载 Tab")
-                        pause_hits[name] = 0
-                        reloads = item.get("reloads", 0) + 1
-                        item["reloads"] = reloads
-                        if reloads >= 3:
-                            cooldown[name] = now + 600
-                            item["reloads"] = 0
-                            console.warn(name, "多次重载仍无播放，10 分钟后再试")
-                        await self._reload_page(item)
+                        await self._reload_with_backoff(item, pause_hits, cooldown, now)
                 else:
                     pause_hits[name] = 0
                     item["reloads"] = 0
 
-    async def _check_playback(self, item: dict[str, Any]) -> bool:
+    async def _reload_with_backoff(
+        self,
+        item: dict[str, Any],
+        pause_hits: dict[str, int],
+        cooldown: dict[str, float],
+        now: float,
+    ) -> None:
+        name = item["name"]
+        pause_hits[name] = 0
+        reloads = item.get("reloads", 0) + 1
+        item["reloads"] = reloads
+        if reloads >= 3:
+            cooldown[name] = now + 600
+            item["reloads"] = 0
+            console.warn(name, "多次重载仍无播放，10 分钟后再试")
+        await self._reload_page(item)
+
+    async def _check_playback(self, item: dict[str, Any]) -> str:
+        # 返回 playing / paused / blank / error，"error" 表示探测本身失败（超时或页面挂死）
         page = item["page"]
         if page.is_closed():
-            item["entry"]["status"] = "unknown"
-            return False
+            item["entry"]["status"] = "error"
+            return "error"
         try:
-            info = await page.evaluate(
-                "() => { const v = document.querySelector('video');"
-                " if (!v) return null;"
-                " return {paused: v.paused, rs: v.readyState,"
-                " w: v.videoWidth, h: v.videoHeight}; }"
+            info = await asyncio.wait_for(
+                page.evaluate(
+                    "() => { const v = document.querySelector('video');"
+                    " if (!v) return null;"
+                    " return {paused: v.paused, rs: v.readyState,"
+                    " w: v.videoWidth, h: v.videoHeight}; }"
+                ),
+                timeout=PROBE_TIMEOUT_SECONDS,
             )
         except Exception:
-            item["entry"]["status"] = "unknown"
-            return False
+            item["entry"]["status"] = "error"
+            return "error"
         if not info:
             item["entry"]["status"] = "blank"
-            return False
+            return "blank"
         if info["paused"]:
             item["entry"]["status"] = "paused"
             try:
@@ -401,12 +451,12 @@ class BrowserWatcher:
                 console.warn(item["name"], "检测到暂停，已尝试恢复播放")
             except Exception:
                 pass
-            return True
+            return "paused"
         if not info["w"] or not info["h"] or not info["rs"]:
             item["entry"]["status"] = "blank"
-        else:
-            item["entry"]["status"] = "playing"
-        return False
+            return "blank"
+        item["entry"]["status"] = "playing"
+        return "playing"
 
     async def _reload_page(self, item: dict[str, Any]) -> None:
         page = item["page"]

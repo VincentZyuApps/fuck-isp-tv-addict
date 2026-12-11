@@ -40,7 +40,8 @@ const STATUS_META = {
   playing: { icon: "🟢", label: "播放中", cls: "st-playing" },
   paused: { icon: "🟡", label: "已暂停", cls: "st-paused" },
   blank: { icon: "⚪", label: "停播/缓冲", cls: "st-blank" },
-  unknown: { icon: "❔", label: "未知", cls: "st-unknown" },
+  error: { icon: "❔", label: "探测失败", cls: "st-unknown" },
+  unknown: { icon: "⏳", label: "检测中", cls: "st-unknown" },
 };
 
 function renderChannels(channels) {

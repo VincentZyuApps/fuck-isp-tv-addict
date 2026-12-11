@@ -14,7 +14,7 @@ browser:
   # 长时间运行浏览器内存会缓慢增长，定期整窗重启可让它回落；本次会话各频道流量会保留
   recycle_hours: 24
 
-  # 浏览器可执行文件路径（留空则使用 Playwright 自带 Chromium）
+  # 浏览器可执行文件路径（必填；留空会启动失败，不会下载 Playwright 自带 Chromium）
   # 常见 Windows / Linux 默认路径参考：
   # [Windows]
   # 1. Chrome (64位系统默认):   C:\Program Files\Google\Chrome\Application\chrome.exe
@@ -30,6 +30,7 @@ browser:
 
 # 同时挂机播放的直播频道列表（会在同一个窗口内分别打开为独立 Tab）
 # quality 可选：超清(chaoqing) / 高清(gaoqing) / 标清(biaoqing) / 流畅(liuchang) / 自动(auto)，默认超清
+# 所选画质切换失败时，会自动按 720 → 540 → 480 → 360 逐级回退到可用的更低画质
 channels:
   - name: "CCTV-1 综合"
     url: "https://tv.cctv.com/live/cctv1/"
@@ -46,13 +47,16 @@ channels:
   - name: "CCTV-5 体育"
     url: "https://tv.cctv.com/live/cctv5/"
     quality: "超清"
+  - name: "CCTV-6 电影"
+    url: "https://tv.cctv.com/live/cctv6/"
+    quality: "超清"
+  - name: "CCTV-7 国防军事"
+    url: "https://tv.cctv.com/live/cctv7/"
+    quality: "超清"
+  - name: "CCTV-8 电视剧"
+    url: "https://tv.cctv.com/live/cctv8/"
+    quality: "超清"
   # 以下默认注释，按需取消注释即可同时挂更多频道
-  # - name: "CCTV-6 电影"
-  #   url: "https://tv.cctv.com/live/cctv6/"
-  # - name: "CCTV-7 国防军事"
-  #   url: "https://tv.cctv.com/live/cctv7/"
-  # - name: "CCTV-8 电视剧"
-  #   url: "https://tv.cctv.com/live/cctv8/"
   # - name: "CCTV-9 纪录"
   #   url: "https://tv.cctv.com/live/cctv9/"
   # - name: "CCTV-10 科教"
