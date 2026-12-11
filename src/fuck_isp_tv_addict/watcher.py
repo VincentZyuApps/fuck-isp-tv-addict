@@ -56,6 +56,7 @@ QUALITY_RETRY_INTERVAL = 300
 QUALITY_MAX_RETRIES = 2
 PROBE_TIMEOUT_SECONDS = 8
 PROBE_FAIL_RELOAD_THRESHOLD = 3
+MEMORY_POLL_SECONDS = 10
 
 
 def normalize_quality(value: Any) -> str:
@@ -69,6 +70,13 @@ class BrowserWatcher:
         browser_cfg = cfg.get("browser") or {}
         self.headless = bool(browser_cfg.get("headless", False))
         self.mute_audio = bool(browser_cfg.get("mute_audio", True))
+        self.disable_images = bool(browser_cfg.get("disable_images", True))
+        raw_extra = browser_cfg.get("extra_chrome_args") or []
+        self.extra_chrome_args = [
+            str(arg).strip()
+            for arg in raw_extra
+            if str(arg).strip().startswith("--")
+        ]
         self.executable_path = (browser_cfg.get("executable_path") or "").strip() or None
         self.recycle_hours = float(browser_cfg.get("recycle_hours") or 0)
         self.channels = cfg.get("channels") or []
@@ -145,6 +153,41 @@ class BrowserWatcher:
             for task in (reporter, memory):
                 task.cancel()
 
+    def _build_chrome_args(self) -> list[str]:
+        args = [
+            "--autoplay-policy=no-user-gesture-required",
+            "--disable-blink-features=AutomationControlled",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-dev-shm-usage",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            "--disable-default-apps",
+            "--disable-extensions",
+            "--metrics-recording-only",
+            "--no-pings",
+            "--force-prefers-reduced-motion",
+            "--disable-features=Translate,OptimizationHints,MediaRouter,"
+            "CalculateNativeWinOcclusion",
+        ]
+        if self.headless:
+            args.extend(
+                [
+                    "--disable-gpu",
+                    "--disable-software-rasterizer",
+                    "--disable-accelerated-2d-canvas",
+                ]
+            )
+        if self.disable_images:
+            args.append("--blink-settings=imagesEnabled=false")
+        if self.mute_audio:
+            args.append("--mute-audio")
+        args.extend(self.extra_chrome_args)
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            args.append("--no-sandbox")
+        return args
+
     async def _run_browser(self) -> None:
         # 浏览器重启时按频道名保留本次会话流量，仅进程重启才归零
         carried = {
@@ -154,23 +197,15 @@ class BrowserWatcher:
         self.stats.channels.clear()
         self._before_pids = {proc.pid for proc in psutil.process_iter(["pid"])}
 
-        args = [
-            "--autoplay-policy=no-user-gesture-required",
-            "--disable-blink-features=AutomationControlled",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-dev-shm-usage",
-        ]
-        if self.mute_audio:
-            args.append("--mute-audio")
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
-            args.append("--no-sandbox")
+        args = self._build_chrome_args()
 
         async with async_playwright() as p:
             console.launch(
                 "启动",
                 f"正在启动浏览器 (headless={self.headless}, "
-                f"mute_audio={self.mute_audio}, channels={len(self.channels)})",
+                f"mute_audio={self.mute_audio}, "
+                f"disable_images={self.disable_images}, "
+                f"args={len(args)}, channels={len(self.channels)})",
             )
             browser = await p.chromium.launch(
                 headless=self.headless,
@@ -521,7 +556,9 @@ class BrowserWatcher:
                 self._locate_browser_processes(self.executable_path, self._before_pids)
             self.stats.memory_mb = self._tree_memory_mb()
             try:
-                await asyncio.wait_for(self._stop.wait(), timeout=5)
+                await asyncio.wait_for(
+                    self._stop.wait(), timeout=MEMORY_POLL_SECONDS
+                )
             except asyncio.TimeoutError:
                 pass
 

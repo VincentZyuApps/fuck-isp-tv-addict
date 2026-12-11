@@ -75,10 +75,10 @@ Web 面板实时展示累计下行、实时速率、进程内存与各频道流�
 
 重启后，内存中尚未落库的最近数据会丢失：短档位曲线会先显示已入库的 60s 点（30s 档可能短暂为空），随后按 1s 实时补满；长档位历史完整保留。历史累计下行、浏览器重启次数、统计重置次数与最近回收时间同样持久化在 SQLite 中，重启进程不会丢失。
 
-**磁盘占用估算**（默认 8 频道：total + memory + ch0~ch7 共 10 条序列）：
+**磁盘占用估算**（默认 5 频道：total + memory + ch0~ch4 共 7 条序列）：
 
-- 每行约 90 B（含 SQLite 页/索引开销），10 条序列全档存满约 59 万行
-- **稳态约 36~43 MB，30 天最大约 54 MB**（含 WAL），可忽略不计
+- 每行约 90 B（含 SQLite 页/索引开销），7 条序列全档存满约 41 万行
+- **稳态约 25~30 MB，30 天最大约 38 MB**（含 WAL），可忽略不计
 - 两个可配置上限：`storage.max_disk_mb`（默认 **128 MB**）与 `storage.max_age_days`（默认 **31 天**）；超限时自动裁剪最老的长档位数据并回收空间，防止意外膨胀
 
 ## 📈 下行流量估算
@@ -155,9 +155,11 @@ uv run main.py
 
 - `browser.headless`：无头模式。`false` 有头（本地调试能看到窗口在播）；`true` 无头（服务器常驻）
 - `browser.mute_audio`：静音，防止多个 Tab 同时外放
+- `browser.disable_images`：禁页面图片，降低渲染 / 解码 CPU，默认 `true`（视频播放不受影响）
+- `browser.extra_chrome_args`：额外透传给 Chrome 的参数列表（每项以 `--` 开头），默认空
 - `browser.recycle_hours`：定时回收浏览器（小时），默认 `24`；`0` 关闭。回收时按频道名保留本次会话流量
 - `browser.executable_path`：系统浏览器路径，留空会启动失败（不会下载 Playwright 自带 Chromium）
-- `channels`：要挂的直播频道列表（名称 + URL），同一个窗口内各开一个 Tab；面板曲线随频道数量自动生成
+- `channels`：要挂的直播频道列表（名称 + URL），同一个窗口内各开一个 Tab；面板曲线随频道数量自动生成。默认开启 CCTV 2~6 共 5 路（CCTV-1 的 stream 老是 unknown，默认从 2 开始）
 - `check_interval_seconds`：状态巡检 / 速率统计间隔
 - `storage.max_disk_mb`：SQLite 文件大小上限（MB），默认 `128`，超限自动裁剪最老的长档位数据
 - `storage.max_age_days`：采样数据最长保留天数，默认 `31`

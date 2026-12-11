@@ -10,6 +10,13 @@ browser:
   # 建议开启静音，防止多个直播 Tab 同时外放声音
   mute_audio: true
 
+  # 禁页面图片，降低渲染 / 解码 CPU（视频播放不受影响）
+  disable_images: true
+
+  # 额外透传给 Chrome 的参数（列表，每项须以 -- 开头）
+  # 例如: ["--renderer-process-limit=2"]
+  extra_chrome_args: []
+
   # 定时回收浏览器（小时），0 = 关闭
   # 长时间运行浏览器内存会缓慢增长，定期整窗重启可让它回落；本次会话各频道流量会保留
   recycle_hours: 24
@@ -32,9 +39,10 @@ browser:
 # quality 可选：超清(chaoqing) / 高清(gaoqing) / 标清(biaoqing) / 流畅(liuchang) / 自动(auto)，默认超清
 # 所选画质切换失败时，会自动按 720 → 540 → 480 → 360 逐级回退到可用的更低画质
 channels:
-  - name: "CCTV-1 综合"
-    url: "https://tv.cctv.com/live/cctv1/"
-    quality: "超清"
+  # CCTV-1 的 stream 老是 unknown，默认从 2 开始
+  # - name: "CCTV-1 综合"
+  #   url: "https://tv.cctv.com/live/cctv1/"
+  #   quality: "超清"
   - name: "CCTV-2 财经"
     url: "https://tv.cctv.com/live/cctv2/"
     quality: "超清"
@@ -50,12 +58,13 @@ channels:
   - name: "CCTV-6 电影"
     url: "https://tv.cctv.com/live/cctv6/"
     quality: "超清"
-  - name: "CCTV-7 国防军事"
-    url: "https://tv.cctv.com/live/cctv7/"
-    quality: "超清"
-  - name: "CCTV-8 电视剧"
-    url: "https://tv.cctv.com/live/cctv8/"
-    quality: "超清"
+  # 以下默认注释，按需取消注释即可同时挂更多频道
+  # - name: "CCTV-7 国防军事"
+  #   url: "https://tv.cctv.com/live/cctv7/"
+  #   quality: "超清"
+  # - name: "CCTV-8 电视剧"
+  #   url: "https://tv.cctv.com/live/cctv8/"
+  #   quality: "超清"
   # 以下默认注释，按需取消注释即可同时挂更多频道
   # - name: "CCTV-9 纪录"
   #   url: "https://tv.cctv.com/live/cctv9/"
