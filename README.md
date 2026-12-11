@@ -6,6 +6,12 @@
 
 傻逼运营商把上行限速了，据说是按**上行/下行比例**简单粗暴判断是否 PCDN 节点。那就他妈把下行刷上去，把比例拉回来。
 
+## ⚙️ 工作原理
+
+基于 Playwright 启动一个 Chromium 窗口，把配置里的直播频道各开一个 Tab 同时播放（自动静音、允许自动播放），统计总下行流量、实时速率、每个频道的流量，以及浏览器进程树的内存占用，并通过 FastAPI + Jinja2 的 Web 面板实时展示。
+
+## 🧰 技术栈
+
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![uv](https://img.shields.io/badge/uv-package%20manager-DE5FE9?logo=python&logoColor=white)](https://docs.astral.sh/uv/)
 [![Playwright](https://img.shields.io/badge/Playwright%20%2B%20Chrome-1.65%2B-2EAD33?logo=googlechrome&logoColor=white)](https://playwright.dev/)
@@ -15,12 +21,6 @@
 [![Chart.js](https://img.shields.io/badge/Chart.js-4.4-FF6384?logo=chartdotjs&logoColor=white)](https://www.chartjs.org/)
 [![SQLite](https://img.shields.io/badge/SQLite-3-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
 [![psutil](https://img.shields.io/badge/psutil-6.0-3776AB?logo=python&logoColor=white)](https://github.com/giampaolo/psutil)
-
-## ⚙️ 工作原理
-
-基于 Playwright 启动一个 Chromium 窗口，把配置里的直播频道各开一个 Tab 同时播放（自动静音、允许自动播放），统计总下行流量、实时速率、每个频道的流量，以及浏览器进程树的内存占用，并通过 FastAPI + Jinja2 的 Web 面板实时展示。
-
-## 🧰 技术栈
 
 | 类别 | 技术 | 用途 |
 |------|------|------|
