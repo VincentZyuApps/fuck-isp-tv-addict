@@ -376,13 +376,12 @@ class BrowserWatcher:
 
             for item in pages:
                 name = item["name"]
-                if now < cooldown.get(name, 0.0):
-                    continue
+                in_cooldown = now < cooldown.get(name, 0.0)
                 state = await self._check_playback(item)
                 if state == "error":
                     fails = probe_fails.get(name, 0) + 1
                     probe_fails[name] = fails
-                    if fails >= PROBE_FAIL_RELOAD_THRESHOLD:
+                    if fails >= PROBE_FAIL_RELOAD_THRESHOLD and not in_cooldown:
                         probe_fails[name] = 0
                         console.warn(name, f"连续 {fails} 次播放检测异常，重载 Tab")
                         await self._reload_with_backoff(item, pause_hits, cooldown, now)
@@ -391,7 +390,7 @@ class BrowserWatcher:
                 if state == "paused":
                     hits = pause_hits.get(name, 0) + 1
                     pause_hits[name] = hits
-                    if hits >= 2:
+                    if hits >= 2 and not in_cooldown:
                         console.warn(name, "播放器持续暂停，重载 Tab")
                         await self._reload_with_backoff(item, pause_hits, cooldown, now)
                 else:
